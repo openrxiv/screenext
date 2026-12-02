@@ -1,7 +1,7 @@
 {
   "name": "screenext",
   "version": "0.0.1",
-  "description": "A browser extension for bridging the next version of openRxiv screening.",
+  "description": "A browser extension for bridging the next version of openRxiv screening, powered by Curvenote, into Benchpress.",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
