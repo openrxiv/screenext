@@ -1,0 +1,10 @@
+# Raw page captures contain personal data; keep the folder, ignore its contents
+samples/*
+!samples/.gitkeep
+
+node_modules/
+.output/
+.wxt/
+.env
+.env.*
+!.env.example
