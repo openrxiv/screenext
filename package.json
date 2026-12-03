@@ -2,9 +2,15 @@
   "name": "screenext",
   "version": "0.0.1",
   "description": "A browser extension for bridging the next version of openRxiv screening, powered by Curvenote, into Benchpress.",
-  "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "compile": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fixtures": "node scripts/make-fixtures.ts",
+    "postinstall": "wxt prepare"
   },
   "keywords": [],
   "author": "Gabriel Stein <stein@openrxiv.org>",
@@ -17,5 +23,11 @@
     }
   },
   "packageManager": "pnpm@12.26.0",
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "happy-dom": "21.0.4",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wxt": "0.21.5"
+  }
 }

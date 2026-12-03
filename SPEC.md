@@ -43,8 +43,10 @@ Placement was worked out from the saved bioRxiv pages in `samples/`. The medRxiv
 | Page | URL match | Item locator (MSID source) | Widget position | Count in sample |
 |---|---|---|---|---|
 | **Queue** | `https://<host>/tracking/queue*`, without `quickList=true` | `a[name]` whose name is an MSID (`<a name="BIORXIV/2017/008680">`) | New row after that item's link list (`[Full MS Info]` … `[Create a Note]` … `[Top of queue]`), before its first `<dd>` (**Status:**) | 18 |
-| **Quicklist** | `https://<host>/tracking/queue*` with `quickList=true` | `input[type=checkbox][name=msid]` value; the widget goes in the same row's cell that holds `a[href*="/tracking/view?msid="]` | Inside that cell, below the linked MSID | 143 |
+| **Quicklist** | `https://<host>/tracking/queue*` with `quickList=true` | `input[name=msid]` with `.type === 'checkbox'`. The widget goes in the same row's cell whose text starts with the MSID. Staff see the MSID as a `/tracking/view` link; the `ae` role sees plain text followed by tags such as "AIMR". | Inside that cell, at the end (below the MSID) | 143 (staff), 17 (ae) |
 | **View** | `https://<host>/tracking/view*` | `msid` URL param, checked against the page | New row after `table.fullMSpulldownMain` (the Jump to / Edit / File Management dropdowns), before **Status:** | 1 |
+
+Role variants: the `ae` role has no queue page. Its view page was confirmed by hand on 2026-12-02 to work with the locator above. Its quicklist differs from staff's, as noted in the table.
 
 The page type comes from the URL: the path, plus `quickList=true` for the quicklist. Each page type has a locator in `lib/pages.ts`. If a locator finds no anchor for an item, that item is skipped quietly. The extension never guesses where to put a widget.
 
@@ -54,12 +56,12 @@ The page type comes from the URL: the path, plus `quickList=true` for the quickl
 2. Only MSIDs are sent to the external API. Titles, author names and other page data never leave the page.
 3. Nothing is known about the stats API yet. In V1 the `StatsClient` interface and the mock define the contract: send a batch of MSIDs, get back stats for each. The HTTP client is a thin adapter that will be rewritten once the real API exists.
 4. The background service worker makes the API calls, so the host page's CORS/CSP doesn't apply.
-5. Widgets render inside a shadow root (WXT `createShadowRootUi`), so page CSS and widget CSS can't affect each other.
+5. Each widget is a `<screenext-widget>` host element with a native `attachShadow({ mode: 'open' })` shadow root, so page CSS and widget CSS can't affect each other. Every widget uses the same small stylesheet. WXT's `createShadowRootUi` was rejected because it re-fetches the CSS and builds an isolated document for each widget, which is too costly with hundreds of widgets, and it needs a content-script context to unit test. (Decided 2026-12-02.)
 6. The MSID goes into the click-through URL as-is, with its slashes kept. It is safe to do this because it is validated against the MSID regex first, instead of being URL-encoded.
 
 ## Tech Stack
 
-- **WXT** (latest 0.20.x), building **Chrome MV3 only** for V1. Using WXT keeps the option of adding Firefox and Edge later.
+- **WXT** (0.21.x), building **Chrome MV3 only** for V1. Using WXT keeps the option of adding Firefox and Edge later.
 - **TypeScript** (strict). Plain DOM, with no UI framework.
 - **pnpm** (`pnpm@12.26.0`, already pinned).
 - **Vitest** with WXT's `WxtVitest` plugin and `fakeBrowser`. **happy-dom** for DOM tests.
@@ -92,23 +94,28 @@ entrypoints/
   background.ts              → Service worker: handles stats requests, calls API or mock
   biorxiv-tracking.content/
     index.ts                 → Content script (matches the two tracking URLs only)
-    style.css                → Widget styles (inside shadow root)
   options/
     index.html, main.ts      → Options page: the one click-through toggle
 lib/
+  app.ts                     → Wires placement, loader, setting and MutationObserver for one page
+  placement.ts               → Idempotent placement pass over the page's locators
+  options.ts                 → Binds the options-page checkbox to the setting
   hosts.ts                   → The four hosts + match-pattern builder
   msid.ts                    → MSID regex + isMsid()
   pages.ts                   → detectPageType(url) + locators for queue / quicklist / view
-  widget.ts                  → Renders a widget from (msid, stats state, clickThroughEnabled)
+  widget.ts                  → Widget host + shadow root, shared styles, renders (msid, state, clickThroughEnabled)
   stats-api.ts               → StatsClient interface, HTTP client, mock client
   stats-loader.ts            → Content side: visibility-driven batching queue, page-level de-dup
   stats-cache.ts             → Background side: storage.local get/set, staleness, 30-day pruning
+  stats-service.ts           → Background side: handles getCached/fetchStats (testable without the entrypoint)
   tuning.ts                  → All timing/size constants in one place
   clickthrough.ts            → buildClickThroughUrl(msid, template)
   settings.ts                → clickThroughEnabled storage item
   messages.ts                → Typed content-script ↔ background messages
+scripts/
+  make-fixtures.ts           → `pnpm fixtures`: builds scrubbed fixtures from samples/
 tests/
-  fixtures/                  → Trimmed, scrubbed copies of the three sample pages
+  fixtures/                  → Scrubbed copies of the sample pages (bioRxiv + medRxiv variants)
   *.test.ts
 samples/                     → Raw saved pages; contents gitignored, folder kept via .gitkeep
 wxt.config.ts
@@ -202,7 +209,7 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 
 1. `pnpm build` produces a Chrome MV3 extension that loads without errors.
 2. The content script's matches are exactly `https://<host>/tracking/queue*` and `https://<host>/tracking/view*` for each of the four hosts (8 patterns). Nothing is injected on any other URL.
-3. Widget counts and positions match the placement table on all three fixtures (18 / 143 / 1), and on their medRxiv variants.
+3. Widget counts and positions match the placement table on every fixture (queue 18, quicklist 143, `ae` quicklist 17, view 1), and on their medRxiv variants.
 4. Each widget shows its manuscript's AI-generated confidence as a percentage, from the mock, or from the real API when `WXT_STATS_API_URL` is set.
 5. On a fresh install there are no links. Turning the option on adds a link on every widget to `https://openrxiv-screening.curvenote.com/screen/<MSID>`. Turning it off removes them from open tabs without a reload.
 6. The extension has no toolbar popup. The setting can only be reached from the options page.
