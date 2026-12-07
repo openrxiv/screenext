@@ -14,7 +14,13 @@ export default defineConfig({
     name: 'screenext',
     description:
       'Shows Curvenote screening stats on bioRxiv and medRxiv tracking pages.',
-    permissions: ['storage'],
+    permissions: ['storage', 'declarativeContent'],
     host_permissions: statsApiOrigins(),
+    // A toolbar icon with no popup, lit only on tracking pages (SPEC-page-icon.md).
+    // Clicking it does nothing: the setting stays on the options page only.
+    action: {
+      default_title: 'screenext',
+      default_icon: { 16: 'action/grey-16.png', 32: 'action/grey-32.png' },
+    },
   }),
 });

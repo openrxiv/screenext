@@ -1,4 +1,4 @@
-# Spec: screenext — V1
+# Spec: screenext — V1.1
 
 Status: approved
 
@@ -11,7 +11,7 @@ screenext is a Chrome extension for openRxiv screeners who work in the bioRxiv a
    `https://openrxiv-screening.curvenote.com/screen/{MSID}`
    (for example, `https://openrxiv-screening.curvenote.com/screen/BIORXIV/2026/111111`).
 
-The extension does nothing on any other page. It has one user setting, **"Enable click-through to screening service"**. The setting is **off by default**, and no link is rendered while it is off. The setting is only on the extension's **options page**. There is no toolbar popup, so you reach it through `chrome://extensions` → screenext → Details → Extension options. This is deliberate, so the setting isn't easy to stumble on while the UX for the Curvenote screening experience is being developed with a few initial openRxiv testers.
+The extension does nothing on any other page. It has one user setting, **"Enable click-through to screening service"**. The setting is **off by default**, and no link is rendered while it is off. The setting is only on the extension's **options page**. There is no toolbar popup, so you reach it through `chrome://extensions` → screenext → Details → Extension options. The toolbar icon does nothing when clicked. It is green on the tracking pages and light grey everywhere else, so you can see where the extension is working ([SPEC-page-icon.md](SPEC-page-icon.md), V1.1). This is deliberate, so the setting isn't easy to stumble on while the UX for the Curvenote screening experience is being developed with a few initial openRxiv testers.
 
 ### User stories
 
@@ -91,7 +91,7 @@ These are build-time env vars, read by WXT/Vite from `.env`:
 
 ```
 entrypoints/
-  background.ts              → Service worker: handles stats requests, calls API or mock
+  background.ts              → Service worker: handles stats requests, calls API or mock; registers the toolbar-icon rule
   biorxiv-tracking.content/
     index.ts                 → Content script (matches the two tracking URLs only)
   options/
@@ -112,6 +112,10 @@ lib/
   clickthrough.ts            → buildClickThroughUrl(msid, template)
   settings.ts                → clickThroughEnabled storage item
   messages.ts                → Typed content-script ↔ background messages
+  page-icon.ts               → Toolbar-icon URL filters (from hosts.ts) + green icon ImageData
+public/
+  icon/                      → Extension icons (green "S"), 16–128 px
+  action/                    → Toolbar icons: grey (default) and green (tracking pages), 16 + 32 px
 scripts/
   make-fixtures.ts           → `pnpm fixtures`: builds scrubbed fixtures from samples/
 tests/
@@ -212,7 +216,7 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 3. Widget counts and positions match the placement table on every fixture (queue 18, quicklist 143, `ae` quicklist 17, view 1), and on their medRxiv variants.
 4. Each widget shows its manuscript's AI-generated confidence as a percentage, from the mock, or from the real API when `WXT_STATS_API_URL` is set.
 5. On a fresh install there are no links. Turning the option on adds a link on every widget to `https://openrxiv-screening.curvenote.com/screen/<MSID>`. Turning it off removes them from open tabs without a reload.
-6. The extension has no toolbar popup. The setting can only be reached from the options page.
+6. The extension has no toolbar popup, and clicking its icon does nothing. The setting can only be reached from the options page. The icon is green on the 8 tracking pages and light grey elsewhere. The only permissions are `storage` and `declarativeContent`.
 7. If the API fails, the affected widgets show the error state and the host page keeps working.
 8. On a first visit to a queue or quicklist page, stats are requested only for widgets within the lookahead of the first viewport. Scrolling to the bottom eventually requests each MSID exactly once, in batches of at most 50.
 9. On a reload or revisit within `STALE_AFTER`, every widget renders from the cache with **zero** network requests. After `STALE_AFTER`, widgets still render immediately from the cache and refresh quietly as they become visible.
