@@ -1,23 +1,25 @@
-# Spec: screenext — V1.1
+# Spec: screenext — V1.2
 
-Status: approved
+Status: approved. V1.2 folds in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08.
 
 ## Objective
 
 screenext is a Chrome extension for openRxiv screeners who work in the bioRxiv and medRxiv submission tracking systems. The two sites are identical apart from domain and branding. It provides temporary interoperability between those systems and the next-generation Curvenote screening system. It adds a small widget next to each manuscript shown on the tracking pages listed below. Each widget:
 
-1. Shows **stats** for its manuscript, fetched from an external API. In V1 the only stat is the **% confidence that the paper was AI-generated**. The widget is built to show more stats later.
+1. Shows the result of the **AI writing check** (run by Pangram) for its manuscript, read from openRxiv Screening with the screener's own Screening account, for example **"AI writing: Mixed · 12% AI · 21% AI-assisted"**. If the manuscript hasn't been checked, the widget offers a **Run AI check** button. (V1.0 and V1.1 showed a single mock "AI-generated: NN%" stat.)
 2. Can optionally show a **click-through link** to the openRxiv Curvenote screening service:
    `https://openrxiv-screening.curvenote.com/screen/{MSID}`
    (for example, `https://openrxiv-screening.curvenote.com/screen/BIORXIV/2026/111111`).
 
-The extension does nothing on any other page. It has one user setting, **"Enable click-through to screening service"**. The setting is **off by default**, and no link is rendered while it is off. The setting is only on the extension's **options page**. There is no toolbar popup, so you reach it through `chrome://extensions` → screenext → Details → Extension options. The toolbar icon does nothing when clicked. It is green on the tracking pages and light grey everywhere else, so you can see where the extension is working ([SPEC-page-icon.md](SPEC-page-icon.md), V1.1). This is deliberate, so the setting isn't easy to stumble on while the UX for the Curvenote screening experience is being developed with a few initial openRxiv testers.
+The extension does nothing on any other page. It has one user setting, **"Enable click-through to screening service"**. The setting is **off by default**, and no link is rendered while it is off. The setting is only on the extension's **options page**, which also has the **Screening account** section (signed in or not, with Sign in and Sign out). There is no toolbar popup, so you reach it through `chrome://extensions` → screenext → Details → Extension options. The toolbar icon does nothing when clicked. It is green on the tracking pages and light grey everywhere else, so you can see where the extension is working ([SPEC-page-icon.md](SPEC-page-icon.md), V1.1). This is deliberate, so the setting isn't easy to stumble on while the UX for the Curvenote screening experience is being developed with a few initial openRxiv testers.
 
 ### User stories
 
 - On the **queue page**, a screener sees a widget for every manuscript in the queue. The widget gives them enough information to act on the manuscript quickly, often by moving it to another queue or making a decision.
 - On the **quicklist** (a queue page with `quickList=true`), a screener sees a widget in every table row.
 - On the **view page**, a screener sees a widget for the manuscript they are viewing.
+- A screener who isn't signed in sees **"Sign in to Screening"** on each widget. One click opens Screening's sign-in window, and afterwards every widget in every open tab fills in without a reload. They need a Screening account with the **API Screener** role.
+- A screener who sees **"Not checked"** can click **Run AI check** on that manuscript. The widget shows the check in progress and then the verdict, without a reload. A check is only ever started by that click, because each one costs a scan and counts against a daily limit.
 - A screener who has turned on click-through can follow any widget's link to that manuscript in the screening service, to see a more comprehensive view. A screener who hasn't turned it on never sees the link.
 - *Future (not V1):* once the UX has been worked out, click-through will be on by default for every screener, and most screening will happen in the Curvenote system.
 
@@ -53,9 +55,9 @@ The page type comes from the URL: the path, plus `quickList=true` for the quickl
 ## Assumptions
 
 1. The pages are server-rendered. A `MutationObserver` also re-runs injection if the page adds items in place, and injection is idempotent, so this is cheap.
-2. Only MSIDs are sent to the external API. Titles, author names and other page data never leave the page.
-3. Nothing is known about the stats API yet. In V1 the `StatsClient` interface and the mock define the contract: send a batch of MSIDs, get back stats for each. The HTTP client is a thin adapter that will be rewritten once the real API exists.
-4. The background service worker makes the API calls, so the host page's CORS/CSP doesn't apply.
+2. Only MSIDs (and the screener's own token) are sent to Screening. Titles, author names and other page data never leave the page.
+3. The API is Curvenote's *Screening API*, draft 0.4 (8 December 2026). Its paths and fields may still change. The `ScreeningClient` interface in `lib/screening-api.ts` takes a list of MSIDs, so a future batch status read changes only that file.
+4. The background service worker makes every API call and holds every token, so the host page's CORS/CSP doesn't apply and the page never sees a credential.
 5. Each widget is a `<screenext-widget>` host element with a native `attachShadow({ mode: 'open' })` shadow root, so page CSS and widget CSS can't affect each other. Every widget uses the same small stylesheet. WXT's `createShadowRootUi` was rejected because it re-fetches the CSS and builds an isolated document for each widget, which is too costly with hundreds of widgets, and it needs a content-script context to unit test. (Decided 2026-12-02.)
 6. The MSID goes into the click-through URL as-is, with its slashes kept. It is safe to do this because it is validated against the MSID regex first, instead of being URL-encoded.
 
@@ -84,8 +86,11 @@ These are build-time env vars, read by WXT/Vite from `.env`:
 
 | Var | Purpose | V1 default |
 |---|---|---|
-| `WXT_STATS_API_URL` | Base URL of the stats API | unset, which means the built-in mock is used |
+| `WXT_SCREENING_API_URL` | Screening API base URL. `host_permissions` is built from it. | `https://openrxiv-screening.curvenote.com` |
+| `WXT_SCREENING_CLIENT_ID` | OAuth client ID from the Screening admin. Not a secret. | unset, which means the built-in mock (with a pretend sign-in) is used |
 | `WXT_CLICKTHROUGH_URL_TEMPLATE` | Click-through URL. `{id}` is replaced with the MSID | `https://openrxiv-screening.curvenote.com/screen/{id}` |
+
+**Admin setup (outside the repo):** the Screening admin registers extension ID `fhcdhfcefdhfehmfgechbbnbhiechnio` on our API client, and gives each tester the API Screener role. Done for the first live test on 2026-12-08.
 
 **Extension ID:** the manifest's `key` fixes the ID at `fhcdhfcefdhfehmfgechbbnbhiechnio` for every unpacked install. Curvenote uses it to identify the extension. The public key and the ID are in `lib/extension-id.ts`, and a test checks that they match. The private key is `keys/screenext.pem`: gitignored, never committed, and only needed to sign a `.crx`. If the extension is ever published to the Chrome Web Store, the store assigns its own ID. Copy the store's public key into `lib/extension-id.ts` and tell Curvenote the new ID.
 
@@ -93,26 +98,28 @@ These are build-time env vars, read by WXT/Vite from `.env`:
 
 ```
 entrypoints/
-  background.ts              → Service worker: handles stats requests, calls API or mock; registers the toolbar-icon rule
+  background.ts              → Service worker: holds tokens, routes messages to the cache, client and auth (real or mock); registers the toolbar-icon rule
   biorxiv-tracking.content/
     index.ts                 → Content script (matches the two tracking URLs only)
   options/
-    index.html, main.ts      → Options page: the one click-through toggle
+    index.html, main.ts      → Options page: the click-through toggle and the Screening account section
 lib/
   app.ts                     → Wires placement, loader, setting and MutationObserver for one page
   placement.ts               → Idempotent placement pass over the page's locators
-  options.ts                 → Binds the options-page checkbox to the setting
+  options.ts                 → Binds the options-page checkbox and account section
   hosts.ts                   → The four hosts + match-pattern builder
   msid.ts                    → MSID regex + isMsid()
   pages.ts                   → detectPageType(url) + locators for queue / quicklist / view
-  widget.ts                  → Widget host + shadow root, shared styles, renders (msid, state, clickThroughEnabled)
-  stats-api.ts               → StatsClient interface, HTTP client, mock client
-  stats-loader.ts            → Content side: visibility-driven batching queue, page-level de-dup
-  stats-cache.ts             → Background side: storage.local get/set, staleness, 30-day pruning
-  stats-service.ts           → Background side: handles getCached/fetchStats (testable without the entrypoint)
+  widget.ts                  → Widget host + shadow root, shared styles, renders every state and its buttons
+  auth.ts                    → OAuth 2.1 + PKCE sign-in, token storage and renewal; mock auth
+  screening-config.ts        → API base URL and client ID from the env
+  screening-api.ts           → ScreeningClient: check/status and check/new, state mapping, shared 6-call limit; mock client
+  stats-loader.ts            → Content side: visibility-driven batching, page-level de-dup, polling, Run clicks
+  stats-cache.ts             → Background side: storage.local get/set, per-state staleness, 30-day pruning
+  stats-service.ts           → Background side: handles every message type (testable without the entrypoint)
   tuning.ts                  → All timing/size constants in one place
   clickthrough.ts            → buildClickThroughUrl(msid, template)
-  settings.ts                → clickThroughEnabled storage item
+  settings.ts                → clickThroughEnabled and signedInAt storage items
   messages.ts                → Typed content-script ↔ background messages
   extension-id.ts            → Manifest public key + the extension ID it pins
   page-icon.ts               → Toolbar-icon URL filters (from hosts.ts) + green icon ImageData
@@ -126,7 +133,7 @@ tests/
   *.test.ts
 samples/                     → Raw saved pages; contents gitignored, folder kept via .gitkeep
 wxt.config.ts
-SPEC.md
+SPEC.md                      → This spec; SPEC-*.md are the delta specs folded into it
 ```
 
 ## Code Style
@@ -146,16 +153,17 @@ export function buildClickThroughUrl(msid: string, template: string): string | n
   return template.replaceAll('{id}', msid);
 }
 
-// lib/stats-api.ts — extensible: V1 ships one metric, the widget renders any list
-export interface Metric {
-  key: string;            // e.g. 'ai_generated_confidence'
-  label: string;          // e.g. 'AI-generated'
-  value: number;          // 0–1 for percentages
-  format: 'percent' | 'number' | 'text';
+// lib/screening-api.ts — the few states the widget shows
+export type CheckState = 'done' | 'not_started' | 'in_progress' | 'failed';
+export interface CheckResult {
+  msid: string;
+  state: CheckState;
+  verdict?: Verdict;                          // only when done
+  failure?: { code: string; message: string }; // only when failed
 }
-export interface ManuscriptStats { msid: string; metrics: Metric[] }
-export interface StatsClient {
-  getStats(msids: string[]): Promise<Map<string, ManuscriptStats>>;
+export interface ScreeningClient {
+  getResults(msids: string[]): Promise<Map<string, CheckResult>>; // throws SignedOutError
+  startCheck(msid: string): Promise<StartOutcome>;               // only ever from a click
 }
 ```
 
@@ -167,25 +175,43 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 
 - **Persistent cache (all pages):** stats are cached across sessions in the extension's own `chrome.storage.local`.
   - **Where:** the cache lives in the extension's storage, not the page's `localStorage`, so bioRxiv/medRxiv scripts can't read it and the host site can't clear it. Only the background worker reads or writes it, in `lib/stats-cache.ts`. The content script never touches storage directly.
-  - **Shape:** one key per manuscript, `stats:<MSID>` → `{ stats: ManuscriptStats, fetchedAt: number }`. Each entry is about 200 bytes, so the default 10 MB quota holds about 50,000 manuscripts. No `unlimitedStorage` permission is needed.
-  - **Stale-while-revalidate:** a cached entry is always shown immediately. If it is older than **1 hour** (`STALE_AFTER`), it is fetched again in the background when its widget becomes wanted, and the widget updates in place without a visible loading state.
+  - **Shape:** one key per manuscript, `stats:<MSID>` → `{ result: CheckResult, fetchedAt: number }`. Each entry is a few hundred bytes, so the default 10 MB quota holds tens of thousands of manuscripts. No `unlimitedStorage` permission is needed. `report_url` is never stored.
+  - **Staleness by state:** a cached entry is always shown immediately.
+    - `done`: a verdict never changes, so it is **never re-read**.
+    - `not_started` and `failed`: re-read quietly when wanted, once older than **5 minutes** (`PENDING_STALE_AFTER`).
+    - `in_progress`: always re-read when wanted, then polled.
+    - A re-read updates the widget in place without a visible loading state.
   - **Expiry:** on browser startup and on install or update, the background deletes entries older than **30 days** (`EXPIRE_AFTER`). Nothing else ever evicts entries.
-  - **Errors are not persisted.** A failed fetch shows the error state for this page only, and the next page load tries again.
-  - **Privacy:** only MSIDs and their returned stats are stored, on the screener's own machine. They're removed when the extension is uninstalled.
+  - **Errors and signed-out answers are not persisted.** A failed fetch shows the error state for this page only, and the next page load tries again.
+  - **Tokens are separate:** they live under `auth:*` keys (access token in `storage.session`, refresh token in `storage.local`), which the `stats:*` pruning never touches.
+  - **Privacy:** only MSIDs and their returned results are stored, on the screener's own machine. They're removed when the extension is uninstalled.
 
 - **Page load sequence (queue and quicklist):**
   1. **Insert every widget at once** as a fixed-height placeholder. This is cheap and involves no network, and it means the page never shifts while scrolling.
   2. **One cache lookup for every MSID on the page:** the content script sends all MSIDs to the background in a single `getCached` message, which does one `storage.local.get` with all the keys. Every hit renders straight away. On a revisited queue that is usually every widget, before the user starts scrolling.
   3. **Misses and stale entries are loaded by visibility.** An `IntersectionObserver` with a generous `rootMargin` of **2 viewport heights** marks widgets as wanted well before they scroll into view. Widgets in or near the first screen are requested right away, with no debounce.
-  4. **Batching:** after the first request, wanted MSIDs are collected for 100 ms and sent as one request of at most 50 MSIDs, with at most 2 requests in flight. Successful results are written to the persistent cache as well as rendered.
+  4. **Batching:** after the first request, wanted MSIDs are collected for 100 ms and sent to the background as one message of at most 50 MSIDs, with at most 2 messages in flight. The API reads one MSID per call, so the client fans each batch out to `GET /api/v1/check/status`, with at most **6 calls in flight across all tabs** (one limiter in the background worker). Successful results are written to the persistent cache as well as rendered.
   5. **Page-level de-duplication:** within a page, an MSID that is already loaded or in flight is never requested again.
   6. **View page:** a single MSID. A cache hit renders immediately, and a miss is fetched immediately.
 
 - **No flash of loading UI:** the placeholder and loading states look the same, showing the metric labels with a muted "—". A subtle loading indicator appears only if a request takes longer than **300 ms**. A widget that fills from the cache or a fast response never shows a spinner.
 
-  Rejected alternatives: fetching everything in chunks right after load spends API calls on rows nobody looks at. Inserting widgets lazily makes the page jump as rows grow. The page's `localStorage` belongs to the bioRxiv origin and its scripts can read it. IndexedDB is more machinery than a key-value cache needs. All the numbers (`STALE_AFTER`, `EXPIRE_AFTER`, lookahead, batch size, debounce, concurrency, spinner delay) are constants in one module.
-- **Widget states:** placeholder (not yet requested), loading, loaded (the metrics list, V1 showing "AI-generated: 87%"), and error ("stats unavailable"). Widget errors never throw into the host page.
-- **Extensible display:** the widget renders whatever `metrics` array it gets. Adding a stat changes the API or mock data, not the widget code.
+  Rejected alternatives: fetching everything in chunks right after load spends API calls on rows nobody looks at. Inserting widgets lazily makes the page jump as rows grow. The page's `localStorage` belongs to the bioRxiv origin and its scripts can read it. IndexedDB is more machinery than a key-value cache needs. All the numbers (`PENDING_STALE_AFTER`, `EXPIRE_AFTER`, lookahead, batch size, debounce, concurrency, spinner delay, poll interval and give-up time) are constants in `lib/tuning.ts`.
+- **Widget states:** widget errors never throw into the host page, and every state keeps the same one-line layout.
+  - **Placeholder / loading:** "AI writing: —".
+  - **Done:** "AI writing: Mixed · 12% AI · 21% AI-assisted", with the API's headline as hover text.
+  - **Not checked:** "Not checked" + **Run AI check**.
+  - **In progress:** "Check in progress" with a spinner.
+  - **Failed:** the API's message + **Run again**, except for `too_little_text` and `check_not_available`, where retrying can't help.
+  - **Signed out:** **Sign in to Screening**.
+  - **Starting:** "Starting check". **Daily limit:** "Today's limit on new checks has been reached" until `resets_at`, then Run AI check returns. **Couldn't start:** a message + **Try again**.
+  - **Timed out:** "Taking longer than expected. Reload later to see the result."
+  - **Error:** "Stats unavailable".
+  - Button clicks never reach the host page's handlers, and each click sends one request.
+- **Starting a check:** `POST /api/v1/check/new` is called only from a click on that manuscript's Run AI check / Run again / Try again button. `202` and `409` lead to polling; `429` shows the daily limit; `404`/`400` show the API's message; anything else offers Try again.
+- **Polling:** a check that is in progress (whether we started it or someone else did) is read with `check/status` every **5 s**, never faster, using one timer per page; ticks never overlap. Polling stops at `done` or `failed`, after **10 minutes** (Timed out), or when the page closes.
+- **Sign-in:** OAuth 2.1 with PKCE through `chrome.identity.launchWebAuthFlow`, redirecting to `https://<extension id>.chromiumapp.org/screening`. No client secret. The sign-in window opens only from a click (a widget's Sign in button or the options page). Renewal happens in one place, one at a time: refresh token first, then a silent sign-in. On `401` the call is retried once after renewal. Signing in anywhere refills signed-out widgets in every open tab (`auth:signedInAt` is watched; it holds no secret).
+- **Sign-out:** clears both tokens and sets `auth:signedOut`, which blocks silent sign-in and refresh until the person clicks Sign in. Without it, the browser's Screening session would sign them straight back in. Sign-out is local: the API has no revoke endpoint, so a refresh token already issued simply expires within a day.
 - **Live setting:** `storage.watch` adds or removes links in open tabs without a reload.
 - **Idempotent:** running injection again never duplicates a widget for the same MSID in the same place.
 - **Link:** opens in a new tab, with `rel="noopener noreferrer"`.
@@ -194,43 +220,48 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 ## Testing Strategy
 
 - **Fixtures:** built from `samples/` by trimming and then scrubbing. Every person name, email address, ORCID iD and institution (for example "Berkeley") is replaced with an obvious placeholder (`Author One`, `author1@example.org`, `0000-0000-0000-0001`, `Example University`). Before any fixture is committed, a test fails if a fixture contains an email pattern or an ORCID pattern other than the placeholder ones. The fixtures include medRxiv variants, made by switching the host and the MSID prefix.
-- **Unit tests:** `isMsid` (both prefixes), the host list and match patterns, `buildClickThroughUrl` (keeps slashes, rejects non-MSIDs), `detectPageType` (queue / quicklist / view / none, on all four hosts), metric formatting, the settings default `false`, and the background message handler (with `fakeBrowser`).
+- **Unit tests:** `isMsid` (both prefixes), the host list and match patterns, `buildClickThroughUrl` (keeps slashes, rejects non-MSIDs), `detectPageType` (queue / quicklist / view / none, on all four hosts), verdict formatting, the settings default `false`, and the background message handler (with `fakeBrowser`), including signed-out answers never being cached.
+- **Auth (injected `fetch`, identity and storage):** PKCE round trip; tokens stored in the right areas; one shared renewal; refresh before silent sign-in; a silent renewal never opens a window; `invalid_grant` and `401 invalid_token` drop the refresh token; transient failures keep it; after sign-out no silent sign-in or in-flight refresh signs the person back in.
+- **Screening client (fake API):** every state mapping, every start answer, `report_url` dropped, and the 6-call limit shared across calls.
 - **DOM tests against fixtures from `samples/`:**
   - queue: 18 widgets, each placed after its item's link list and before its first Status `<dd>`;
   - quicklist: 143 widgets, each in the MSID cell after the link;
   - view: 1 widget, placed after `table.fullMSpulldownMain` and before Status;
   - running injection twice adds no widgets; the link is absent when the setting is off and present when it is on; placeholder, loading and error states render.
-- **Stats loader (unit tests, using fake timers and a fake IntersectionObserver):** cache hits render without a network request; only wanted misses or stale entries are requested; the first batch is sent without waiting; later batches respect the size cap and the debounce delay; concurrency never goes above the limit; an MSID is never requested twice on one page; a failed batch puts only its own widgets into the error state; no loading indicator appears for responses faster than 300 ms.
-- **Stats cache (unit tests with `fakeBrowser` storage):** an entry round-trips through set and get; one lookup returns hits for many keys; the fresh/stale boundary is at `STALE_AFTER`; pruning removes only entries older than `EXPIRE_AFTER`; errors are never written.
+- **Stats loader (unit tests, using fake timers and a fake IntersectionObserver):** cache hits render without a network request; only wanted misses or stale entries are requested; the first batch is sent without waiting; later batches respect the size cap and the debounce delay; concurrency never goes above the limit; an MSID is never requested twice on one page; a failed batch puts only its own widgets into the error state; no loading indicator appears for responses faster than 300 ms; in-progress checks are polled every 5 s and no faster, stop at done/failed, time out at 10 min, and stop on `dispose()`; loading, polling and revisits never start a check.
+- **Stats cache (unit tests with `fakeBrowser` storage):** an entry round-trips through set and get; one lookup returns hits for many keys; the fresh/stale rule for each state; pruning removes only entries older than `EXPIRE_AFTER`; errors are never written.
 - **Manual smoke test:** with the unpacked build loaded in Chrome and logged in to each dev host, visit all three page types, toggle the option, and confirm nothing appears on other pages of those hosts.
 - **Not covered:** automated E2E against the live site, because it needs an authenticated session.
 - Every module in `lib/` has tests. No numeric coverage threshold.
 
 ## Boundaries
 
-- **Always:** run `pnpm compile && pnpm test` before committing; keep selectors in `lib/pages.ts`; send only MSIDs to external services; keep the click-through default `false`.
+- **Always:** run `pnpm compile && pnpm test` before committing; keep selectors in `lib/pages.ts`; send only MSIDs (and the screener's token) to external services; keep the click-through default `false`; keep tokens in the background worker; renew tokens from one place.
 - **Ask first:** new runtime dependencies; extra permissions or match patterns; changing the storage key or area; adding a toolbar popup or any other way to reach the setting; publishing to the Chrome Web Store.
-- **Never:** run on other URLs; read or send manuscript content, author data or credentials; modify or submit bioRxiv/medRxiv forms in V1; commit real API keys, unscrubbed page captures, or anything under `samples/` except `.gitkeep`.
+- **Never:** run on other URLs; read or send manuscript content, author data or credentials; modify or submit bioRxiv/medRxiv forms in V1; commit real API keys, unscrubbed page captures, or anything under `samples/` except `.gitkeep`; commit `keys/` or `*.pem`; ship a client secret or use `POST /api/v1/auth`; call `check/new` except from a click on that manuscript's button; poll faster than every 5 s; store, log or forward `report_url`; open the sign-in window except from a click.
 
 ## Success Criteria
 
 1. `pnpm build` produces a Chrome MV3 extension that loads without errors.
 2. The content script's matches are exactly `https://<host>/tracking/queue*` and `https://<host>/tracking/view*` for each of the four hosts (8 patterns). Nothing is injected on any other URL.
 3. Widget counts and positions match the placement table on every fixture (queue 18, quicklist 143, `ae` quicklist 17, view 1), and on their medRxiv variants.
-4. Each widget shows its manuscript's AI-generated confidence as a percentage, from the mock, or from the real API when `WXT_STATS_API_URL` is set.
+4. Each widget shows its manuscript's AI writing check in the formats under Behavior Details → Widget states: from the real API when `WXT_SCREENING_CLIENT_ID` is set, otherwise from the mock.
 5. On a fresh install there are no links. Turning the option on adds a link on every widget to `https://openrxiv-screening.curvenote.com/screen/<MSID>`. Turning it off removes them from open tabs without a reload.
-6. The extension has no toolbar popup, and clicking its icon does nothing. The setting can only be reached from the options page. The icon is green on the 8 tracking pages and light grey elsewhere. The only permissions are `storage` and `declarativeContent`.
+6. The extension has no toolbar popup, and clicking its icon does nothing. The setting can only be reached from the options page. The icon is green on the 8 tracking pages and light grey elsewhere. The only permissions are `storage`, `declarativeContent` and `identity`, and `host_permissions` is the Screening origin only.
 7. If the API fails, the affected widgets show the error state and the host page keeps working.
 8. On a first visit to a queue or quicklist page, stats are requested only for widgets within the lookahead of the first viewport. Scrolling to the bottom eventually requests each MSID exactly once, in batches of at most 50.
-9. On a reload or revisit within `STALE_AFTER`, every widget renders from the cache with **zero** network requests. After `STALE_AFTER`, widgets still render immediately from the cache and refresh quietly as they become visible.
+9. On a reload or revisit, every widget renders from the cache immediately. `done` manuscripts make **zero** calls at any age under 30 days; `not_started` and `failed` are re-read quietly after 5 minutes; `in_progress` is re-read and polled.
 10. Committed fixtures contain no real names, emails, ORCID iDs or institutions, and git tracks nothing under `samples/` except `.gitkeep`.
 11. `pnpm compile` and `pnpm test` pass.
+12. **Sign-in:** a signed-out widget shows "Sign in to Screening"; clicking it opens Screening's sign-in window, and afterwards widgets in every open tab fill in without a reload. Signing out on the options page stays signed out. Verified on a dev host with a real client ID on 2026-12-08.
+13. **Starting checks:** `check/new` is called only from a click on that manuscript's button. Run AI check goes through Check in progress to a verdict, polling every 5 s. Verified with a real scan on 2026-12-08.
+14. Tokens never reach content scripts or `stats:*` entries, and `report_url` is never stored.
 
 ## Out of Scope (Deferred)
 
 - **Prefilling bioRxiv fields from URL params:** likely V2. It writes to the host page, so it needs its own spec.
-- **Stats beyond AI-generated confidence:** the data model already supports them; they'll be added when the API provides them.
-- **The real stats API and its authentication:** V1 uses the mock until the endpoint exists.
+- **Other Screening checks:** only the AI writing check (`pangram`) is shown. Others would need their own display.
+- **"View full report" (`report_url`):** the link lasts an hour, needs no sign-in and holds unpublished text, so it isn't used.
 - **Firefox, Edge and Safari builds:** WXT makes these a config change later.
 - **Chrome Web Store publishing and auto-update.**
 - **Click-through on by default:** this will happen once the Curvenote screening UX is ready for all screeners. It's a change to the default value and needs its own small delta spec.
@@ -239,5 +270,6 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 
 ## Open Questions
 
-1. **Loading constants.** These are guesses to revisit once the real API's rate limits and latency are known: batch size 50, debounce 100 ms, 2 concurrent requests, a 2-viewport lookahead and a 300 ms spinner delay.
-2. **How fresh do stats need to be?** `STALE_AFTER` = 1 hour assumes the AI-generated score for a manuscript rarely changes, for example only when a new version is uploaded. If scores can change within minutes, or never change once computed, this number should move to match.
+1. **Loading constants.** Still to revisit against the real API's rate limits and latency: batch size 50, debounce 100 ms, 2 messages and 6 status calls in flight, a 2-viewport lookahead and a 300 ms spinner delay.
+2. **Batch status read.** Asked of Curvenote (see SPEC-screening-api.md → Feedback). A 143-row quicklist means up to 143 status calls on a first visit until it exists.
+3. **New manuscript versions.** A `done` verdict is cached for 30 days. If Screening ever re-checks a manuscript after a new version, the cache rule for `done` needs revisiting.

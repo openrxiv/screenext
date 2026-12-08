@@ -104,7 +104,7 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
   - Verify: `tests/settings.test.ts` (options binding). Manually with the mock on the dev host: every widget state appears; Run AI check → In progress → verdict after about 15 s; signing in and out from the widget and from the options page both work.
   - Files: `entrypoints/options/{index.html,main.ts}`, `lib/options.ts`, tests
 
-- [ ] **Task 14: Live check and spec fold-in** ⏸
+- [x] **Task 14: Live check and spec fold-in** ⏸: done 2026-12-08. Live sign-in, verdicts and a real Run AI check all worked on the dev host. The live check found that Sign out was undone by a silent sign-in; fixed in `e578cfa`. The API draft is unchanged (0.4). SPEC.md is now V1.2, and SPEC-screening-api.md is marked implemented.
   - Acceptance: with a real client ID (the admin has added our extension ID) and an API Screener account, a real sign-in shows real verdicts on the dev host. Run AI check on one unchecked test manuscript (this costs one real scan) and confirm it polls through to the verdict. Re-check the API draft for changes. Fold the delta into SPEC.md (V1.2) and mark it implemented.
   - Verify: `pnpm compile && pnpm test && pnpm build`, plus the manual check (spec criteria 1, 2 and 11).
   - Files: `SPEC.md`, `SPEC-screening-api.md`, `tasks/todo.md`
