@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import { EXTENSION_PUBLIC_KEY } from './lib/extension-id';
 
 /** The stats API's origin, if one is configured (see SPEC.md → Configuration). */
 function statsApiOrigins(): string[] {
@@ -14,6 +15,8 @@ export default defineConfig({
     name: 'screenext',
     description:
       'Shows Curvenote screening stats on bioRxiv and medRxiv tracking pages.',
+    // Pins the extension ID across installs (lib/extension-id.ts).
+    key: EXTENSION_PUBLIC_KEY,
     permissions: ['storage', 'declarativeContent'],
     host_permissions: statsApiOrigins(),
     // A toolbar icon with no popup, lit only on tracking pages (SPEC-page-icon.md).

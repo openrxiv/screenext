@@ -8,3 +8,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Extension signing key (private). Only the public half goes in the manifest.
+keys/
+*.pem

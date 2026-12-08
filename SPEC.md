@@ -87,6 +87,8 @@ These are build-time env vars, read by WXT/Vite from `.env`:
 | `WXT_STATS_API_URL` | Base URL of the stats API | unset, which means the built-in mock is used |
 | `WXT_CLICKTHROUGH_URL_TEMPLATE` | Click-through URL. `{id}` is replaced with the MSID | `https://openrxiv-screening.curvenote.com/screen/{id}` |
 
+**Extension ID:** the manifest's `key` fixes the ID at `fhcdhfcefdhfehmfgechbbnbhiechnio` for every unpacked install. Curvenote uses it to identify the extension. The public key and the ID are in `lib/extension-id.ts`, and a test checks that they match. The private key is `keys/screenext.pem`: gitignored, never committed, and only needed to sign a `.crx`. If the extension is ever published to the Chrome Web Store, the store assigns its own ID. Copy the store's public key into `lib/extension-id.ts` and tell Curvenote the new ID.
+
 ## Project Structure
 
 ```
@@ -112,6 +114,7 @@ lib/
   clickthrough.ts            → buildClickThroughUrl(msid, template)
   settings.ts                → clickThroughEnabled storage item
   messages.ts                → Typed content-script ↔ background messages
+  extension-id.ts            → Manifest public key + the extension ID it pins
   page-icon.ts               → Toolbar-icon URL filters (from hosts.ts) + green icon ImageData
 public/
   icon/                      → Extension icons (green "S"), 16–128 px
