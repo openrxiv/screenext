@@ -1,10 +1,11 @@
 import { defineConfig } from 'wxt';
 import { EXTENSION_PUBLIC_KEY } from './lib/extension-id';
+import { DEFAULT_SCREENING_API_URL } from './lib/screening-config';
 
-/** The stats API's origin, if one is configured (see SPEC.md → Configuration). */
-function statsApiOrigins(): string[] {
-  const url = process.env.WXT_STATS_API_URL;
-  return url ? [`${new URL(url).origin}/*`] : [];
+/** The Screening API's origin (SPEC-screening-api.md → Configuration). The only host permission. */
+function screeningApiOrigin(): string {
+  const url = process.env.WXT_SCREENING_API_URL || DEFAULT_SCREENING_API_URL;
+  return `${new URL(url).origin}/*`;
 }
 
 export default defineConfig({
@@ -17,8 +18,9 @@ export default defineConfig({
       'Shows Curvenote screening stats on bioRxiv and medRxiv tracking pages.',
     // Pins the extension ID across installs (lib/extension-id.ts).
     key: EXTENSION_PUBLIC_KEY,
-    permissions: ['storage', 'declarativeContent'],
-    host_permissions: statsApiOrigins(),
+    // identity: Screening sign-in via launchWebAuthFlow (SPEC-screening-api.md).
+    permissions: ['storage', 'declarativeContent', 'identity'],
+    host_permissions: [screeningApiOrigin()],
     // A toolbar icon with no popup, lit only on tracking pages (SPEC-page-icon.md).
     // Clicking it does nothing: the setting stays on the options page only.
     action: {
