@@ -56,6 +56,8 @@ export const AUTH_KEYS = {
   refresh: 'auth:refresh',
   /** Set on every successful sign-in. Content scripts watch it to retry signed-out widgets. Holds no secret. */
   signedInAt: 'auth:signedInAt',
+  /** Set by signOut: no silent sign-in or refresh until the person clicks Sign in again. */
+  signedOut: 'auth:signedOut',
 } as const;
 
 /** Renew this long before the access token's hour is up. */
@@ -98,7 +100,7 @@ export interface Auth {
   api(path: string, init?: RequestInit): Promise<Response>;
   /** Whether a token is held (no network). */
   isSignedIn(): Promise<boolean>;
-  /** Forget the person on this browser. */
+  /** Forget the person on this browser, and stay signed out until they click Sign in. */
   signOut(): Promise<void>;
 }
 
@@ -134,7 +136,11 @@ export function createAuth({
     return body;
   }
 
-  async function save(tokens: TokenAnswer): Promise<string> {
+  const signedOutOnPurpose = async () => (await local.get([AUTH_KEYS.signedOut]))[AUTH_KEYS.signedOut] === true;
+
+  async function save(tokens: TokenAnswer, { interactive = false } = {}): Promise<string> {
+    // A renewal that was already running when the person signed out must not sign them back in.
+    if (!interactive && (await signedOutOnPurpose())) throw new SignedOutError();
     await session.set({
       [AUTH_KEYS.access]: tokens.access_token,
       [AUTH_KEYS.accessExpiresAt]: now() + tokens.expires_in * 1000,
@@ -179,12 +185,16 @@ export function createAuth({
         client_id: clientId,
         code_verifier: verifier,
       }),
+      { interactive },
     );
+    if (interactive) await local.remove([AUTH_KEYS.signedOut]);
     await local.set({ [AUTH_KEYS.signedInAt]: now() });
     return access;
   }
 
   async function renew(): Promise<string> {
+    // After a sign-out, the Screening session in the browser would sign the person straight back in.
+    if (await signedOutOnPurpose()) throw new SignedOutError();
     const stored = await local.get([AUTH_KEYS.refresh]);
     const refresh = stored[AUTH_KEYS.refresh];
     if (typeof refresh === 'string' && refresh) {
@@ -245,6 +255,7 @@ export function createAuth({
   async function signOut(): Promise<void> {
     await session.remove([AUTH_KEYS.access, AUTH_KEYS.accessExpiresAt]);
     await local.remove([AUTH_KEYS.refresh, AUTH_KEYS.signedInAt]);
+    await local.set({ [AUTH_KEYS.signedOut]: true });
   }
 
   return { signIn, accessToken, api, isSignedIn, signOut };

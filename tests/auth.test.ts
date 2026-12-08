@@ -259,6 +259,44 @@ describe('isSignedIn / signOut', () => {
     await auth.signOut();
     expect(await auth.isSignedIn()).toBe(false);
     expect(session.data).toEqual({});
-    expect(local.data).toEqual({ other: 'kept' });
+    expect(local.data).toEqual({ other: 'kept', [AUTH_KEYS.signedOut]: true });
+  });
+
+  it('after signOut, never signs back in silently, even with a live Screening session', async () => {
+    const identity = fakeIdentity({ signedInToScreening: true });
+    const { auth, local } = setup({ session: validSession(), local: { [AUTH_KEYS.refresh]: 'refresh-old' }, identity });
+    await auth.signOut();
+    await expect(auth.accessToken()).rejects.toBeInstanceOf(SignedOutError);
+    expect(identity.identity.launchWebAuthFlow).not.toHaveBeenCalled();
+    expect(local.data[AUTH_KEYS.signedInAt]).toBeUndefined();
+  });
+
+  it('a click on Sign in after signOut signs in and allows silent renewal again', async () => {
+    const identity = fakeIdentity({ signedInToScreening: true });
+    const { auth, local, session } = setup({ identity });
+    await auth.signOut();
+    expect(await auth.signIn({ interactive: true })).toBe('access-1');
+    expect(local.data[AUTH_KEYS.signedOut]).toBeUndefined();
+    // The refresh token is refused later: a silent sign-in may now repair it.
+    await session.remove([AUTH_KEYS.access]);
+    local.data[AUTH_KEYS.refresh] = 'refresh-revoked';
+    expect(await auth.accessToken()).toBe('access-2');
+  });
+
+  it('discards a refresh that finishes after signOut', async () => {
+    const { auth, server, session, local } = setup({ local: { [AUTH_KEYS.refresh]: 'refresh-old' } });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const realFetch = server.fetch.getMockImplementation() as typeof fetch;
+    server.fetch.mockImplementationOnce(async (input: RequestInfo | URL, init?: RequestInit) => {
+      await gate;
+      return realFetch(input, init);
+    });
+    const pending = auth.accessToken();
+    await auth.signOut();
+    release();
+    await expect(pending).rejects.toBeInstanceOf(SignedOutError);
+    expect(session.data).toEqual({});
+    expect(local.data[AUTH_KEYS.refresh]).toBeUndefined();
   });
 });
