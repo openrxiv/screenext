@@ -1,31 +1,47 @@
-// Persistent stats cache in the extension's own storage.local. Only the
-// background worker uses this module.
+// Persistent cache of check results in the extension's own storage.local.
+// Only the background worker uses this module. Keys are `stats:<MSID>`;
+// nothing else (auth keys included) is ever read or pruned here.
 import { browser } from 'wxt/browser';
-import type { ManuscriptStats } from './stats-api';
-import { EXPIRE_AFTER_MS, STALE_AFTER_MS } from './tuning';
+import type { CheckResult } from './screening-api';
+import { EXPIRE_AFTER_MS, PENDING_STALE_AFTER_MS } from './tuning';
 
 export interface CacheEntry {
-  stats: ManuscriptStats;
+  result: CheckResult;
   fetchedAt: number;
 }
 
 const PREFIX = 'stats:';
 const keyFor = (msid: string) => `${PREFIX}${msid}`;
+const STATES: ReadonlySet<string> = new Set(['done', 'not_started', 'in_progress', 'failed']);
 
+/** Whether a cached result should be re-checked when its widget is wanted. */
 export function isStale(entry: CacheEntry, now: number): boolean {
-  return now - entry.fetchedAt > STALE_AFTER_MS;
+  switch (entry.result.state) {
+    case 'done':
+      return false; // a finished verdict never changes
+    case 'in_progress':
+      return true; // always re-check, then poll
+    default:
+      return now - entry.fetchedAt > PENDING_STALE_AFTER_MS;
+  }
 }
 
 function isEntry(value: unknown): value is CacheEntry {
   const e = value as Partial<CacheEntry> | null;
-  return typeof e === 'object' && e !== null && typeof e.fetchedAt === 'number' && typeof e.stats?.msid === 'string';
+  return (
+    typeof e === 'object' &&
+    e !== null &&
+    typeof e.fetchedAt === 'number' &&
+    typeof e.result?.msid === 'string' &&
+    STATES.has(e.result.state)
+  );
 }
 
 export interface StatsCache {
-  /** One storage read for any number of MSIDs. Misses are absent. */
+  /** One storage read for any number of MSIDs. Misses (and old-format entries) are absent. */
   get(msids: string[]): Promise<Map<string, CacheEntry>>;
-  set(stats: Iterable<ManuscriptStats>, fetchedAt: number): Promise<void>;
-  /** Delete entries older than EXPIRE_AFTER_MS. Returns how many were removed. */
+  set(results: Iterable<CheckResult>, fetchedAt: number): Promise<void>;
+  /** Delete entries that are malformed or older than EXPIRE_AFTER_MS. Returns how many were removed. */
   prune(now: number): Promise<number>;
 }
 
@@ -42,9 +58,9 @@ export function createStatsCache(area = browser.storage.local): StatsCache {
       return out;
     },
 
-    async set(stats, fetchedAt) {
+    async set(results, fetchedAt) {
       const items: Record<string, CacheEntry> = {};
-      for (const s of stats) items[keyFor(s.msid)] = { stats: s, fetchedAt };
+      for (const result of results) items[keyFor(result.msid)] = { result, fetchedAt };
       if (Object.keys(items).length > 0) await area.set(items);
     },
 

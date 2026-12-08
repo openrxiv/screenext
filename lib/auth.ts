@@ -249,3 +249,29 @@ export function createAuth({
 
   return { signIn, accessToken, api, isSignedIn, signOut };
 }
+
+/**
+ * Offline stand-in used with the mock client (no client id configured).
+ * Signing in just sets a flag, so the signed-out and sign-in UI can be tried in dev.
+ */
+export function createMockAuth(local: StorageAreaLike, now: () => number = Date.now): Auth {
+  const FLAG = 'auth:mockSignedIn';
+  const signedIn = async () => (await local.get([FLAG]))[FLAG] === true;
+  return {
+    async signIn() {
+      await local.set({ [FLAG]: true, [AUTH_KEYS.signedInAt]: now() });
+      return 'mock-token';
+    },
+    async accessToken() {
+      if (!(await signedIn())) throw new SignedOutError();
+      return 'mock-token';
+    },
+    async api() {
+      throw new Error('The mock auth has no API');
+    },
+    isSignedIn: signedIn,
+    async signOut() {
+      await local.remove([FLAG, AUTH_KEYS.signedInAt]);
+    },
+  };
+}

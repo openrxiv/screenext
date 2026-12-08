@@ -1,7 +1,7 @@
 // Client for the Screening API's AI writing check (SPEC-screening-api.md).
 // Maps the API's check objects and refusals onto the few states the widget
 // shows. `report_url` is deliberately never kept: it must not be stored or logged.
-import { SignedOutError } from './auth';
+import { SignedOutError, type Auth } from './auth';
 import { isMsid } from './msid';
 
 export const CHECK_NAME = 'pangram';
@@ -108,16 +108,26 @@ async function errorOf(response: Response): Promise<{ code: string; message: str
   };
 }
 
-/** Run `task` over `items` with at most `limit` in flight. Rejects on the first SignedOutError. */
-async function pool<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) await task(items[next++]!);
+/** Runs tasks with at most `limit` in flight, across every caller of this limiter. */
+function createLimiter(limit: number) {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    while (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    active++;
+    try {
+      return await task();
+    } finally {
+      active--;
+      waiting.shift()?.();
+    }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
 export function createScreeningClient(api: ApiFetch, { concurrency = MAX_CONCURRENT_STATUS_CALLS } = {}): ScreeningClient {
+  // One limit for the whole worker: loading batches and polls from every tab share it.
+  const limit = createLimiter(concurrency);
+
   async function status(msid: string): Promise<CheckResult | null> {
     const query = new URLSearchParams({ msid, check_name: CHECK_NAME });
     let response: Response;
@@ -139,12 +149,9 @@ export function createScreeningClient(api: ApiFetch, { concurrency = MAX_CONCURR
 
   return {
     async getResults(msids) {
-      const out = new Map<string, CheckResult>();
-      await pool([...new Set(msids)].filter(isMsid), concurrency, async (msid) => {
-        const result = await status(msid);
-        if (result) out.set(msid, result);
-      });
-      return out;
+      const unique = [...new Set(msids)].filter(isMsid);
+      const results = await Promise.all(unique.map((msid) => limit(() => status(msid))));
+      return new Map(results.filter((r): r is CheckResult => r !== null).map((r) => [r.msid, r]));
     },
 
     async startCheck(msid) {
@@ -213,10 +220,22 @@ export function mockInitialState(msid: string): CheckState {
  * that are in progress, or started through it, finish after `pollsToFinish`
  * status reads. State lives in memory, so it resets when the worker restarts.
  */
-export function createMockScreeningClient({ delayMs = 0, pollsToFinish = 3 } = {}): ScreeningClient {
+export function createMockScreeningClient({
+  delayMs = 0,
+  pollsToFinish = 3,
+  auth,
+}: {
+  delayMs?: number;
+  pollsToFinish?: number;
+  /** When given, every call needs a signed-in person, as with the real API. */
+  auth?: Pick<Auth, 'accessToken'>;
+} = {}): ScreeningClient {
   const running = new Map<string, number>(); // msid → status reads left
   const finished = new Set<string>();
-  const wait = () => (delayMs > 0 ? new Promise((r) => setTimeout(r, delayMs)) : Promise.resolve());
+  const wait = async () => {
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    await auth?.accessToken(); // throws SignedOutError when signed out
+  };
 
   const resultFor = (msid: string): CheckResult => {
     if (finished.has(msid)) return { msid, state: 'done', verdict: mockVerdictFor(msid) };

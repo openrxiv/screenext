@@ -75,7 +75,7 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
 
 # Tasks: Screening API (SPEC-screening-api.md, approved 2026-12-08)
 
-- [x] **Task 9: Auth module**: done 2026-12-08. 16 tests in `tests/auth.test.ts`, run against a fake server and a fake identity. Deliberately breaking the single renewal or the silent-only renewal makes them fail. Config is in `lib/screening-config.ts`. `WXT_STATS_API_URL` stays until Task 10 removes the placeholder client.
+- [x] **Task 9: Auth module**: done 2026-12-08. 16 tests in `tests/auth.test.ts`, run against a fake server and a fake identity. Deliberately breaking the single renewal or the silent-only renewal makes them fail. Config is in `lib/screening-config.ts`. `WXT_STATS_API_URL` was removed with the placeholder client in Task 11.
   - Acceptance: `lib/auth.ts` provides PKCE sign-in, which checks `state` and swaps the code at `/oauth/token`. It stores tokens under `auth:*` (access token in session, refresh token in local). `accessToken({interactive})` reuses a valid token, refreshes otherwise, then tries a silent sign-in, then throws `SignedOutError`. It has a single renewal in flight, `api(path)` retries once on 401, and `signOut()` clears the tokens. `identity` is added to the permissions. The env vars `WXT_SCREENING_API_URL` and `WXT_SCREENING_CLIENT_ID` are added, and `host_permissions` is built from the URL.
   - Verify: `tests/auth.test.ts` with fake fetch, identity and storage covers spec criteria 3–4. `pnpm build`: the manifest has `identity` and the Screening origin.
   - Files: `lib/auth.ts`, `wxt.config.ts`, `env.d.ts`, `tests/auth.test.ts`
@@ -85,12 +85,12 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
   - Verify: unit tests using the draft's example payloads, for spec criteria 5 and 9 (start answers).
   - Files: `lib/screening-api.ts`, `lib/stats-api.ts` (deleted), `tests/screening-api.test.ts`, `tests/stats-api.test.ts` (deleted)
 
-- [ ] **Task 11: Cache, service and messages**
+- [x] **Task 11: Cache, service and messages**: done 2026-12-08, together with Task 12 because their types are shared. `lib/stats-api.ts` is deleted. With no client ID the background uses the mock client plus a mock sign-in (`createMockAuth`), so the signed-out flow can be tried offline. **Change:** the 6-call limit now covers the whole worker (every tab, loading and polling), not each batch.
   - Acceptance: delete `lib/stats-api.ts` and its test (moved from Task 10). Cache entries hold a `CheckResult`; `done` is never stale; other states go stale after 5 min. The service returns `signed_out` without caching anything. The new messages are `startCheck`, `signIn`, `signOut` and `authStatus`, and a successful sign-in sets `auth:signedInAt`. The background is wired to auth and the client.
   - Verify: the updated `stats-cache` and `stats-service` tests, for spec criterion 8.
   - Files: `lib/stats-cache.ts`, `lib/stats-service.ts`, `lib/messages.ts`, `lib/tuning.ts`, `entrypoints/background.ts`
 
-- [ ] **Task 12: Widget states, Run button, polling**
+- [x] **Task 12: Widget states, Run button, polling**: done 2026-12-08. Polling is one self-rescheduling timer per page; the tests caught (and now guard against) a double-timer bug. Running checks keep polling even if scrolled out of view, until they finish or hit 10 min.
   - Acceptance:
     - The widget renders the verdict line with hover text, plus Not checked with **Run AI check**, In progress with the spinner, Taking longer than expected, the failure message with **Run again** (but not for `too_little_text`), Daily limit reached, the signed-out button, and the error state. The placeholder keeps the same layout.
     - The buttons send `startCheck`, disable on click, and come back on transient errors.
@@ -99,7 +99,7 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
   - Verify: the `widget`, `stats-loader` and `app` tests, for spec criteria 2 (in the fixtures), 6, 7, 9 (no start without a click) and 10.
   - Files: `lib/widget.ts`, `lib/stats-loader.ts`, `lib/app.ts`, tests
 
-- [ ] **Task 13: Options page account section** ⏸
+- [x] **Task 13: Options page account section** ⏸: done 2026-12-08. 231 tests pass, and the manual check with the mock on the dev host passed.
   - Acceptance: shows "Signed in" or "Not signed in", with Sign in and Sign out buttons that use the new messages. The click-through checkbox is unchanged.
   - Verify: `tests/settings.test.ts` (options binding). Manually with the mock on the dev host: every widget state appears; Run AI check → In progress → verdict after about 15 s; signing in and out from the widget and from the options page both work.
   - Files: `entrypoints/options/{index.html,main.ts}`, `lib/options.ts`, tests

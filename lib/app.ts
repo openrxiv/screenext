@@ -3,9 +3,9 @@
 import { sendToBackground } from './messages';
 import { detectPageType } from './pages';
 import { placeWidgets } from './placement';
-import { clickThroughEnabled } from './settings';
+import { clickThroughEnabled, signedInAt } from './settings';
 import { createStatsLoader, type StatsLoaderDeps } from './stats-loader';
-import { renderWidget, WIDGET_TAG } from './widget';
+import { renderWidget, WIDGET_TAG, type WidgetActions } from './widget';
 
 /** Coalesce bursts of page mutations into one placement pass. */
 export const REPLACE_DEBOUNCE_MS = 100;
@@ -28,11 +28,23 @@ export async function startScreenext({
   if (!pageType) return () => {};
 
   let linkEnabled = await clickThroughEnabled.getValue();
+  // Buttons inside widgets. Both only ever run from a click.
+  const actions: WidgetActions = {
+    run: (msid) => void loader.start(msid),
+    signIn: () => {
+      void send({ type: 'screenext:signIn' })
+        .then((res) => {
+          if (res.ok) loader.retrySignedOut();
+          else loader.rerender(); // re-enable the Sign in buttons
+        })
+        .catch(() => loader.rerender());
+    },
+  };
   const loader = createStatsLoader({
     send,
     createObserver,
     eager: pageType === 'view',
-    render: (host, state) => renderWidget(host, state, { clickThroughEnabled: linkEnabled }),
+    render: (host, state) => renderWidget(host, state, { clickThroughEnabled: linkEnabled, actions }),
   });
 
   const place = () => {
@@ -51,6 +63,10 @@ export async function startScreenext({
     linkEnabled = value;
     loader.rerender();
   });
+  // A sign-in in any tab, or on the options page, fills this tab's signed-out widgets.
+  const unwatchSignIn = signedInAt.watch((value) => {
+    if (value) loader.retrySignedOut();
+  });
 
   // Re-run placement if the page adds items in place. Our own widget
   // insertions are ignored, and placement is idempotent, so this can't loop.
@@ -67,6 +83,7 @@ export async function startScreenext({
 
   return () => {
     unwatch();
+    unwatchSignIn();
     mutations.disconnect();
     clearTimeout(timer);
     loader.dispose();

@@ -11,6 +11,9 @@
       input { margin-top: 3px; }
       p { margin: 4px 0 0 24px; color: #666; font-size: 13px; }
       #status { min-height: 1.5em; margin-left: 24px; color: #2a7a2a; font-size: 13px; }
+      h2 { font-size: 14px; margin: 20px 0 4px; }
+      .account { display: flex; gap: 8px; align-items: center; margin: 0; color: #222; font-size: 14px; }
+      .message { margin: 4px 0 0; color: #a33; }
     </style>
   </head>
   <body>
@@ -20,6 +23,14 @@
     </label>
     <p>Adds an “Open in Curvenote” link to each screening widget. Changes apply to open tabs right away.</p>
     <div id="status" role="status" aria-live="polite"></div>
+
+    <h2>Screening account</h2>
+    <p class="account">
+      <span id="accountStatus" role="status" aria-live="polite">Checking…</span>
+      <button type="button" id="signIn" hidden>Sign in to Screening</button>
+      <button type="button" id="signOut" hidden>Sign out</button>
+    </p>
+    <p id="accountMessage" class="message" role="alert"></p>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

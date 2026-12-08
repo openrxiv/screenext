@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+import { createMockAuth } from '../lib/auth';
+import type { Send } from '../lib/messages';
+import { createMockScreeningClient } from '../lib/screening-api';
+import { createStatsCache } from '../lib/stats-cache';
+import { handleStatsRequest } from '../lib/stats-service';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { bindClickThroughCheckbox } from '../lib/options';
+import { bindAccount, bindClickThroughCheckbox } from '../lib/options';
 import { clickThroughEnabled } from '../lib/settings';
 import { createWidgetHost, renderWidget } from '../lib/widget';
 
@@ -59,5 +65,65 @@ describe('options page checkbox', () => {
     await clickThroughEnabled.setValue(false);
     await new Promise((r) => setTimeout(r, 0));
     expect(checkbox.checked).toBe(false);
+  });
+});
+
+describe('options page account section', () => {
+  beforeEach(() => fakeBrowser.reset());
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  function setup() {
+    const auth = createMockAuth(browser.storage.local);
+    const deps = { auth, client: createMockScreeningClient({ auth }), cache: createStatsCache(), now: Date.now };
+    const send = vi.fn(((request) => handleStatsRequest(request, deps)) as Send);
+    const el = {
+      status: document.createElement('span'),
+      signIn: document.createElement('button'),
+      signOut: document.createElement('button'),
+      message: document.createElement('p'),
+    };
+    return { auth, send, el };
+  }
+
+  it('shows signed out, signs in, then signs out', async () => {
+    const { send, el } = setup();
+    await bindAccount(el, send as unknown as Send);
+    expect(el.status.textContent).toBe('Not signed in');
+    expect([el.signIn.hidden, el.signOut.hidden]).toEqual([false, true]);
+
+    el.signIn.click();
+    await tick();
+    await tick();
+    expect(el.status.textContent).toBe('Signed in to Screening');
+    expect([el.signIn.hidden, el.signOut.hidden]).toEqual([true, false]);
+
+    el.signOut.click();
+    await tick();
+    await tick();
+    expect(el.status.textContent).toBe('Not signed in');
+    // Only yes/no messages cross to the page: no token-bearing request exists.
+    expect(send.mock.calls.map(([r]) => r.type)).toEqual(
+      expect.arrayContaining(['screenext:authStatus', 'screenext:signIn', 'screenext:signOut']),
+    );
+  });
+
+  it('explains a sign-in that did not complete', async () => {
+    const { el } = setup();
+    const send = (async (r) => (r.type === 'screenext:authStatus' ? { signedIn: false } : { ok: false })) as Send;
+    await bindAccount(el, send);
+    el.signIn.click();
+    await tick();
+    await tick();
+    expect(el.message.textContent).toContain("didn't complete");
+    expect(el.signIn.disabled).toBe(false);
+  });
+
+  it('follows a sign-in made from a widget', async () => {
+    const { auth, send, el } = setup();
+    await bindAccount(el, send as unknown as Send);
+    await auth.signIn();
+    await tick();
+    await tick();
+    expect(el.status.textContent).toBe('Signed in to Screening');
   });
 });

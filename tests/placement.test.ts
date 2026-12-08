@@ -38,7 +38,7 @@ describe.each(SERVERS)('placeWidgets on %s', (server) => {
       const [first] = placeWidgets(doc, fixtureUrl(page, server));
       const root = first!.host.shadowRoot!.querySelector('.screenext-widget')!;
       expect(root.getAttribute('data-state')).toBe('placeholder');
-      expect(root.textContent).toContain('AI-generated: —');
+      expect(root.textContent).toContain('AI writing: —');
       // Nothing leaks into the light DOM.
       expect(first!.host.childNodes).toHaveLength(0);
     });

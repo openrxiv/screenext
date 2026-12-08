@@ -158,6 +158,23 @@ describe('getResults', () => {
     expect(peak).toBe(6);
   });
 
+  it('shares the 6-call limit across overlapping requests (loading and polling, every tab)', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const api = fakeApi(async (path) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      return json(200, done(new URL(path, 'https://x').searchParams.get('msid')!));
+    });
+    const client = createScreeningClient(api);
+    const batch = (from: number) => Array.from({ length: 10 }, (_, i) => `BIORXIV/2026/${String(from + i).padStart(6, '0')}`);
+    const [a, b, c] = await Promise.all([client.getResults(batch(0)), client.getResults(batch(100)), client.getResults(batch(200))]);
+    expect(a.size + b.size + c.size).toBe(30);
+    expect(peak).toBe(6);
+  });
+
   it('never starts a check', async () => {
     const api = fakeApi((path) => (path.includes('MEDRXIV') ? refusal(404, 'check_not_started') : json(200, running())));
     await createScreeningClient(api).getResults([A, B]);
