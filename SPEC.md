@@ -80,7 +80,10 @@ Package:      pnpm zip
 Type check:   pnpm compile         # tsc --noEmit
 Test:         pnpm test            # vitest run
 Test (watch): pnpm test:watch
+Release:      pnpm version patch && git push --follow-tags
 ```
+
+**Releases:** pushing a `v*` tag runs `.github/workflows/release.yml`. It checks that the tag matches `package.json`'s version and that the `WXT_SCREENING_CLIENT_ID` Actions variable is set (so a mock build is never released), runs `pnpm compile` and `pnpm test`, then attaches the `pnpm zip` output to a GitHub Release. Testers unzip it and use **Load unpacked**; Chrome won't install an off-store `.crx` on Mac or Windows.
 
 ## Configuration
 

@@ -1,0 +1,47 @@
+# Builds the extension zip and attaches it to a GitHub Release.
+# To release: bump "version" in package.json, commit, then
+#   git tag v<version> && git push --tags
+# Needs the Actions variable WXT_SCREENING_CLIENT_ID (Settings → Secrets and
+# variables → Actions → Variables). Without it the build would use the mock client.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+
+      - name: Check the client ID is set
+        env:
+          WXT_SCREENING_CLIENT_ID: ${{ vars.WXT_SCREENING_CLIENT_ID }}
+        run: test -n "$WXT_SCREENING_CLIENT_ID" || { echo "::error::Set the WXT_SCREENING_CLIENT_ID Actions variable"; exit 1; }
+
+      - uses: pnpm/action-setup@v4 # reads packageManager from package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm compile
+      - run: pnpm test
+
+      - name: Build the zip
+        env:
+          WXT_SCREENING_CLIENT_ID: ${{ vars.WXT_SCREENING_CLIENT_ID }}
+        run: pnpm zip
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" .output/*.zip --generate-notes
