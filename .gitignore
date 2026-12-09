@@ -12,3 +12,6 @@ node_modules/
 # Extension signing key (private). Only the public half goes in the manifest.
 keys/
 *.pem
+
+# macOS Finder metadata
+.DS_Store
