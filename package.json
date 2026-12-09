@@ -1,6 +1,6 @@
 {
   "name": "screenext",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "A browser extension for bridging the next version of openRxiv screening, powered by Curvenote, into Benchpress.",
   "scripts": {
     "dev": "wxt",
