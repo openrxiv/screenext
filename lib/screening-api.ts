@@ -1,8 +1,10 @@
 // Client for the Screening API's AI writing check (SPEC-screening-api.md).
 // Maps the API's check objects and refusals onto the few states the widget
-// shows. `report_url` is deliberately never kept: it must not be stored or logged.
+// shows. `report_url` is never kept: check results drop it, and reportUrl()
+// hands a fresh one straight to whoever opens it. It must not be stored or logged.
 import { SignedOutError, type Auth } from './auth';
 import { isMsid } from './msid';
+import { SCREENING_API_URL } from './screening-config';
 
 export const CHECK_NAME = 'pangram';
 /** Status calls in flight at once (SPEC-screening-api.md → New Behavior 5). */
@@ -48,6 +50,23 @@ export interface ScreeningClient {
   getResults(msids: string[]): Promise<Map<string, CheckResult>>;
   /** Start the check for one MSID. Only ever called from a click. Throws SignedOutError. */
   startCheck(msid: string): Promise<StartOutcome>;
+  /**
+   * A fresh report link for one MSID, from one status call, or null if there
+   * is none. Only ever called from a click on View report. Never store it.
+   * Throws SignedOutError.
+   */
+  reportUrl(msid: string): Promise<string | null>;
+}
+
+/** Accept only an https link on the Screening origin; the link itself is opaque and never altered. */
+export function safeReportUrl(value: unknown, origin: string): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === origin ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The authenticated fetch from lib/auth.ts. */
@@ -124,19 +143,27 @@ function createLimiter(limit: number) {
   };
 }
 
-export function createScreeningClient(api: ApiFetch, { concurrency = MAX_CONCURRENT_STATUS_CALLS } = {}): ScreeningClient {
+export function createScreeningClient(
+  api: ApiFetch,
+  { concurrency = MAX_CONCURRENT_STATUS_CALLS, origin = new URL(SCREENING_API_URL).origin } = {},
+): ScreeningClient {
   // One limit for the whole worker: loading batches and polls from every tab share it.
   const limit = createLimiter(concurrency);
 
-  async function status(msid: string): Promise<CheckResult | null> {
+  /** GET check/status. Null on network failure. Throws SignedOutError. */
+  async function statusCall(msid: string): Promise<Response | null> {
     const query = new URLSearchParams({ msid, check_name: CHECK_NAME });
-    let response: Response;
     try {
-      response = await api(`/api/v1/check/status?${query}`);
+      return await api(`/api/v1/check/status?${query}`);
     } catch (error) {
       if (error instanceof SignedOutError) throw error;
       return null; // network: transient
     }
+  }
+
+  async function status(msid: string): Promise<CheckResult | null> {
+    const response = await statusCall(msid);
+    if (!response) return null;
     if (response.ok) return parseCheck(await response.json().catch(() => null), msid);
     if (response.status === 401) throw new SignedOutError();
     const { code, message } = await errorOf(response);
@@ -177,6 +204,16 @@ export function createScreeningClient(api: ApiFetch, { concurrency = MAX_CONCURR
       if (response.status === 429 && code === 'daily_limit_reached') return { kind: 'limited', resetsAt };
       if (response.status === 404 || response.status === 400) return { kind: 'refused', code, message };
       return { kind: 'error', message };
+    },
+
+    async reportUrl(msid) {
+      if (!isMsid(msid)) return null;
+      const response = await limit(() => statusCall(msid));
+      if (!response) return null;
+      if (response.status === 401) throw new SignedOutError();
+      if (!response.ok) return null;
+      const body = (await response.json().catch(() => null)) as { msid?: unknown; report_url?: unknown } | null;
+      return body?.msid === msid ? safeReportUrl(body.report_url, origin) : null;
     },
   };
 }
@@ -274,6 +311,10 @@ export function createMockScreeningClient({
       await wait();
       if (!finished.has(msid) && !running.has(msid)) running.set(msid, pollsToFinish);
       return { kind: 'result', result: finished.has(msid) ? resultFor(msid) : { msid, state: 'in_progress' } };
+    },
+    async reportUrl() {
+      await wait();
+      return null; // offline: there is no report page
     },
   };
 }

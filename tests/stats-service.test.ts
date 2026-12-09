@@ -13,12 +13,16 @@ const done = (msid: string): CheckResult => ({ msid, state: 'done', verdict: moc
 function setup({
   getResults = async (msids: string[]) => new Map(msids.map((m) => [m, done(m)])),
   startCheck = async (msid: string): Promise<StartOutcome> => ({ kind: 'result', result: { msid, state: 'in_progress' } }),
+  reportUrl = async (): Promise<string | null> => REPORT,
 }: Partial<ScreeningClient> = {}) {
-  const client = { getResults: vi.fn(getResults), startCheck: vi.fn(startCheck) };
+  const client = { getResults: vi.fn(getResults), startCheck: vi.fn(startCheck), reportUrl: vi.fn(reportUrl) };
   const auth = { signIn: vi.fn(async () => 'token'), signOut: vi.fn(async () => {}), isSignedIn: vi.fn(async () => true) };
-  const deps: StatsServiceDeps = { client, cache: createStatsCache(), auth, now: () => 5000 };
-  return { deps, client, auth };
+  const openTab = vi.fn(async () => {});
+  const deps: StatsServiceDeps = { client, cache: createStatsCache(), auth, now: () => 5000, openTab };
+  return { deps, client, auth, openTab };
 }
+
+const REPORT = 'https://openrxiv-screening.curvenote.com/report?t=SECRET_REPORT_TOKEN';
 
 describe('handleStatsRequest', () => {
   beforeEach(() => fakeBrowser.reset());
@@ -50,6 +54,33 @@ describe('handleStatsRequest', () => {
     const { deps } = setup({ getResults: () => Promise.reject(new Error('network down')) });
     expect(await handleStatsRequest({ type: 'screenext:fetchStats', msids: [A] }, deps)).toEqual({ ok: false, error: 'network down' });
     expect((await handleStatsRequest({ type: 'screenext:getCached', msids: [A] }, deps)).entries).toEqual({});
+  });
+
+  describe('openReport', () => {
+    it('opens a fresh link beside the asking tab, and never returns, caches or stores it', async () => {
+      const { deps, client, openTab } = setup();
+      const res = await handleStatsRequest({ type: 'screenext:openReport', msid: A }, deps, { tabId: 7, index: 2 });
+      expect(res).toEqual({ ok: true });
+      expect(client.reportUrl).toHaveBeenCalledWith(A);
+      expect(openTab).toHaveBeenCalledWith(REPORT, { tabId: 7, index: 2 });
+      expect(JSON.stringify(res)).not.toContain('SECRET_REPORT_TOKEN');
+      expect((await handleStatsRequest({ type: 'screenext:getCached', msids: [A] }, deps)).entries).toEqual({});
+      expect(JSON.stringify(await fakeBrowser.storage.local.get(null))).not.toContain('SECRET_REPORT_TOKEN');
+    });
+
+    it('answers unavailable when there is no link, and signed_out when signed out', async () => {
+      const none = setup({ reportUrl: async () => null });
+      expect(await handleStatsRequest({ type: 'screenext:openReport', msid: A }, none.deps)).toEqual({ ok: false, error: 'unavailable' });
+      expect(none.openTab).not.toHaveBeenCalled();
+      const out = setup({ reportUrl: () => Promise.reject(new SignedOutError()) });
+      expect(await handleStatsRequest({ type: 'screenext:openReport', msid: A }, out.deps)).toEqual({ ok: false, error: 'signed_out' });
+    });
+
+    it('refuses a bad MSID without calling the API', async () => {
+      const { deps, client } = setup();
+      expect(await handleStatsRequest({ type: 'screenext:openReport', msid: 'nope' }, deps)).toEqual({ ok: false, error: 'unavailable' });
+      expect(client.reportUrl).not.toHaveBeenCalled();
+    });
   });
 
   describe('startCheck', () => {
@@ -105,6 +136,8 @@ describe('isScreenextRequest', () => {
     expect(isScreenextRequest({ type: 'screenext:authStatus' })).toBe(true);
     expect(isScreenextRequest({ type: 'screenext:fetchStats' })).toBe(false);
     expect(isScreenextRequest({ type: 'screenext:startCheck', msids: [A] })).toBe(false);
+    expect(isScreenextRequest({ type: 'screenext:openReport', msid: A })).toBe(true);
+    expect(isScreenextRequest({ type: 'screenext:openReport' })).toBe(false);
     expect(isScreenextRequest({ type: 'other', msids: [] })).toBe(false);
     expect(isScreenextRequest(null)).toBe(false);
     expect(isScreenextRequest('screenext:signIn')).toBe(false);

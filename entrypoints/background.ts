@@ -6,14 +6,24 @@ import { buildPageUrlFilters, loadActiveIconData } from '../lib/page-icon';
 import { createMockScreeningClient, createScreeningClient } from '../lib/screening-api';
 import { SCREENING_API_URL, SCREENING_CLIENT_ID } from '../lib/screening-config';
 import { createStatsCache } from '../lib/stats-cache';
-import { handleStatsRequest, type StatsServiceDeps } from '../lib/stats-service';
+import { handleStatsRequest, type Opener, type StatsServiceDeps } from '../lib/stats-service';
+
+/** Open a report next to the screener's tab. tabs.create needs no permission. The URL is never logged. */
+async function openTab(url: string, opener?: Opener): Promise<void> {
+  await browser.tabs.create({
+    url,
+    active: true,
+    openerTabId: opener?.tabId,
+    index: opener?.index === undefined ? undefined : opener.index + 1,
+  });
+}
 
 /** The real API when a client id is configured; otherwise an offline mock with a mock sign-in. */
 function createDeps(): StatsServiceDeps {
   const local = browser.storage.local;
   if (!SCREENING_CLIENT_ID) {
     const auth = createMockAuth(local);
-    return { auth, client: createMockScreeningClient({ delayMs: 400, auth }), cache: createStatsCache(), now: Date.now };
+    return { auth, client: createMockScreeningClient({ delayMs: 400, auth }), cache: createStatsCache(), now: Date.now, openTab };
   }
   const auth = createAuth({
     baseUrl: SCREENING_API_URL,
@@ -23,7 +33,13 @@ function createDeps(): StatsServiceDeps {
     session: browser.storage.session,
     local,
   });
-  return { auth, client: createScreeningClient(auth.api), cache: createStatsCache(), now: Date.now };
+  return {
+    auth,
+    client: createScreeningClient(auth.api, { origin: new URL(SCREENING_API_URL).origin }),
+    cache: createStatsCache(),
+    now: Date.now,
+    openTab,
+  };
 }
 
 export default defineBackground(() => {
@@ -62,7 +78,7 @@ export default defineBackground(() => {
     // Only our own content scripts and options page may ask.
     if (sender.id !== browser.runtime.id || !isScreenextRequest(message)) return false;
     // sendResponse + `return true` keeps the channel open for the async reply.
-    void handleStatsRequest(message, deps).then(sendResponse);
+    void handleStatsRequest(message, deps, { tabId: sender.tab?.id, index: sender.tab?.index }).then(sendResponse);
     return true;
   });
 });

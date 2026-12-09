@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CheckResult } from '../lib/screening-api';
-import { createWidgetHost, formatFractions, renderWidget, type WidgetActions, type WidgetState } from '../lib/widget';
+import { createWidgetHost, formatFractions, renderWidget, REPORT_MESSAGE_MS, type WidgetActions, type WidgetState } from '../lib/widget';
 
 const MSID = 'BIORXIV/2017/008680';
 const VERDICT = {
@@ -30,7 +30,7 @@ describe('widget', () => {
 
   it('renders a done verdict with the headline on hover', () => {
     const host = render(result({ state: 'done', verdict: VERDICT }));
-    expect(text(host)).toBe('AI Check: Mixed · 12% AI · 21% AI-assisted');
+    expect(text(host)).toBe('AI Check: Mixed · 12% AI · 21% AI-assisted' + 'View report ↗');
     expect(host.shadowRoot!.querySelector<HTMLElement>('.screenext-value')!.title).toBe('Some AI-assisted writing detected');
     expect(root(host).dataset.state).toBe('done');
   });
@@ -91,10 +91,56 @@ describe('widget', () => {
     renderWidget(host, result({ state: 'done', verdict: VERDICT }), { clickThroughEnabled: true });
     const [row, link] = [...root(host).children];
     expect(row!.className).toBe('screenext-row');
-    expect(row!.textContent).toBe('AI Check: Mixed · 12% AI · 21% AI-assisted');
+    expect(row!.textContent).toBe('AI Check: Mixed · 12% AI · 21% AI-assisted' + 'View report ↗');
     expect(link!.tagName).toBe('A');
     expect(link!.classList.contains('screenext-open')).toBe(true);
     expect(link!.textContent).toBe('Open in Curvenote ↗');
+  });
+
+  describe('View report', () => {
+    const report = (host: HTMLElement) => host.shadowRoot!.querySelector<HTMLButtonElement>('.screenext-report');
+
+    it('appears only beside a finished verdict, with no URL in the page', () => {
+      const host = render(result({ state: 'done', verdict: VERDICT }), { run: vi.fn(), signIn: vi.fn(), openReport: vi.fn() });
+      expect(report(host)!.textContent).toBe('View report ↗');
+      expect(host.shadowRoot!.innerHTML).not.toContain('report?');
+      expect(report(render(result({ state: 'in_progress' }), { run: vi.fn(), signIn: vi.fn(), openReport: vi.fn() }))).toBeNull();
+      expect(report(render(result({ state: 'done', verdict: VERDICT })))!.disabled).toBe(true);
+    });
+
+    it('asks once per click, without the click reaching the page, and is ready again after', async () => {
+      let finish!: (v: 'ok') => void;
+      const openReport = vi.fn(() => new Promise<'ok'>((r) => (finish = r)));
+      const host = render(result({ state: 'done', verdict: VERDICT }), { run: vi.fn(), signIn: vi.fn(), openReport });
+      document.body.append(host);
+      const pageClick = vi.fn();
+      document.body.addEventListener('click', pageClick);
+      report(host)!.click();
+      report(host)!.click();
+      expect(openReport).toHaveBeenCalledTimes(1);
+      expect(openReport).toHaveBeenCalledWith(MSID);
+      expect(report(host)!.textContent).toBe('Opening report…');
+      expect(pageClick).not.toHaveBeenCalled();
+      finish('ok');
+      await vi.waitFor(() => expect(report(host)!.disabled).toBe(false));
+      expect(report(host)!.textContent).toBe('View report ↗');
+      document.body.removeEventListener('click', pageClick);
+      host.remove();
+    });
+
+    it.each([
+      ['unavailable', 'Report unavailable'],
+      ['signed_out', 'Sign in to open the report'],
+    ] as const)('says so when %s, then offers the link again', async (outcome, message) => {
+      vi.useFakeTimers();
+      const host = render(result({ state: 'done', verdict: VERDICT }), { run: vi.fn(), signIn: vi.fn(), openReport: vi.fn(async () => outcome) });
+      report(host)!.click();
+      await vi.waitFor(() => expect(report(host)!.textContent).toBe(message));
+      vi.advanceTimersByTime(REPORT_MESSAGE_MS);
+      expect(report(host)!.textContent).toBe('View report ↗');
+      expect(report(host)!.disabled).toBe(false);
+      vi.useRealTimers();
+    });
   });
 
   it('disables buttons when no actions are wired', () => {

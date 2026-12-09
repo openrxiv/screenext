@@ -59,6 +59,18 @@ export const WIDGET_CSS = `
 .screenext-label + .screenext-button { margin-left: 0; }
 .screenext-button:hover { background: #eef4fb; }
 .screenext-button:disabled { color: #999; border-color: #ccc; cursor: default; background: #fff; }
+.screenext-report {
+  font: inherit;
+  color: #1a5fb4;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-left: 6px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.screenext-report:hover { color: #0b3d75; }
+.screenext-report:disabled { color: #666; text-decoration: none; cursor: default; }
 .screenext-spinner {
   display: inline-block;
   vertical-align: middle;
@@ -137,7 +149,13 @@ export interface WidgetActions {
   run(msid: string): void;
   /** Open the Screening sign-in window. */
   signIn(): void;
+  /** Open this manuscript's report in a new tab (the background fetches a fresh link). */
+  openReport?(msid: string): Promise<'ok' | 'signed_out' | 'unavailable'>;
 }
+
+/** How long a "couldn't open" message replaces the View report link. */
+export const REPORT_MESSAGE_MS = 4000;
+const REPORT_LABEL = 'View report ↗';
 
 export interface RenderOptions {
   clickThroughEnabled: boolean;
@@ -174,6 +192,33 @@ export function renderWidget(
     return el;
   };
   const runButton = (text: string) => button(text, () => actions?.run(msid));
+  // A link-styled button: there is no URL in the page, only a request for one on click.
+  const reportButton = () => {
+    const el = doc.createElement('button');
+    el.type = 'button';
+    el.className = 'screenext-report';
+    el.textContent = REPORT_LABEL;
+    el.disabled = !actions?.openReport;
+    el.addEventListener('click', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (el.disabled || !actions?.openReport) return;
+      el.disabled = true; // one click, one request
+      el.textContent = 'Opening report…';
+      const outcome = await actions.openReport(msid).catch(() => 'unavailable' as const);
+      if (outcome === 'ok') {
+        el.textContent = REPORT_LABEL;
+        el.disabled = false;
+        return;
+      }
+      el.textContent = outcome === 'signed_out' ? 'Sign in to open the report' : 'Report unavailable';
+      setTimeout(() => {
+        el.textContent = REPORT_LABEL;
+        el.disabled = false;
+      }, REPORT_MESSAGE_MS);
+    });
+    return el;
+  };
   const muted = (text: string) => span(doc, 'screenext-muted', text);
 
   switch (state.kind) {
@@ -189,7 +234,7 @@ export function renderWidget(
           const v = result.verdict!;
           const value = span(doc, 'screenext-value', `${v.prediction} · ${formatFractions(v)}`);
           if (v.headline) value.title = v.headline;
-          children.push(value);
+          children.push(value, reportButton());
           break;
         }
         case 'not_started':

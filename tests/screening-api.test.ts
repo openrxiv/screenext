@@ -234,6 +234,41 @@ describe('startCheck', () => {
   });
 });
 
+describe('reportUrl', () => {
+  const LINK = 'https://openrxiv-screening.curvenote.com/report?t=REPORT_TOKEN';
+
+  it('returns the fresh link from one status call, unaltered', async () => {
+    const api = fakeApi(() => json(200, done()));
+    expect(await createScreeningClient(api).reportUrl(A)).toBe(LINK);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api.mock.calls[0]![0]).toBe(`/api/v1/check/status?msid=${encodeURIComponent(A)}&check_name=${CHECK_NAME}`);
+  });
+
+  it.each([
+    ['another origin', 'https://evil.example/report?t=x'],
+    ['plain http', 'http://openrxiv-screening.curvenote.com/report?t=x'],
+    ['a javascript: URL', 'javascript:alert(1)'],
+    ['not a string', 42],
+  ])('rejects %s', async (_, link) => {
+    const api = fakeApi(() => json(200, { ...done(), report_url: link }));
+    expect(await createScreeningClient(api).reportUrl(A)).toBeNull();
+  });
+
+  it('is null for another MSID, a refusal or a network failure, and throws when signed out', async () => {
+    expect(await createScreeningClient(fakeApi(() => json(200, done(B)))).reportUrl(A)).toBeNull();
+    expect(await createScreeningClient(fakeApi(() => refusal(404, 'check_not_started'))).reportUrl(A)).toBeNull();
+    expect(await createScreeningClient(fakeApi(() => Promise.reject(new TypeError('offline')))).reportUrl(A)).toBeNull();
+    await expect(createScreeningClient(fakeApi(() => refusal(401, 'invalid_token'))).reportUrl(A)).rejects.toBeInstanceOf(SignedOutError);
+    const api = fakeApi(() => json(200, done()));
+    expect(await createScreeningClient(api).reportUrl('nope')).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('the mock has no report', async () => {
+    expect(await createMockScreeningClient().reportUrl(A)).toBeNull();
+  });
+});
+
 describe('mock client', () => {
   const sample = Array.from({ length: 400 }, (_, i) => `BIORXIV/2026/${String(i).padStart(6, '0')}`);
 

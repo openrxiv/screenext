@@ -30,7 +30,7 @@ async function backend({ signedIn = true } = {}) {
   const client = createMockScreeningClient({ auth });
   const getResults = vi.spyOn(client, 'getResults');
   const startCheck = vi.spyOn(client, 'startCheck');
-  const deps = { client, auth, cache: createStatsCache(), now: Date.now };
+  const deps = { client, auth, cache: createStatsCache(), now: Date.now, openTab: async () => {} };
   const send = ((request) => handleStatsRequest(request, deps)) as Send;
   return { send, getResults, startCheck, auth, deps };
 }

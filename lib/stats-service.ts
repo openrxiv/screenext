@@ -11,6 +11,14 @@ export interface StatsServiceDeps {
   cache: StatsCache;
   auth: Pick<Auth, 'signIn' | 'signOut' | 'isSignedIn'>;
   now: () => number;
+  /** Open a report link in a new tab next to the tab that asked. */
+  openTab: (url: string, opener?: Opener) => Promise<void>;
+}
+
+/** The tab a request came from, so a report opens beside it. */
+export interface Opener {
+  tabId?: number;
+  index?: number;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -18,11 +26,12 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export async function handleStatsRequest<R extends ScreenextRequest>(
   request: R,
   deps: StatsServiceDeps,
+  opener?: Opener,
 ): Promise<ResponseFor<R>> {
-  return (await handle(request, deps)) as ResponseFor<R>;
+  return (await handle(request, deps, opener)) as ResponseFor<R>;
 }
 
-async function handle(request: ScreenextRequest, { client, cache, auth, now }: StatsServiceDeps) {
+async function handle(request: ScreenextRequest, { client, cache, auth, now, openTab }: StatsServiceDeps, opener?: Opener) {
   switch (request.type) {
     case 'screenext:getCached':
     case 'screenext:fetchStats': {
@@ -49,6 +58,20 @@ async function handle(request: ScreenextRequest, { client, cache, auth, now }: S
       } catch (error) {
         if (error instanceof SignedOutError) return { kind: 'signed_out' };
         return { kind: 'error', message: message(error) };
+      }
+    }
+
+    case 'screenext:openReport': {
+      // A fresh link from one status call, opened at once and then forgotten:
+      // never cached, logged or sent back to the page (the API's rules for report_url).
+      if (!isMsid(request.msid)) return { ok: false, error: 'unavailable' };
+      try {
+        const url = await client.reportUrl(request.msid);
+        if (!url) return { ok: false, error: 'unavailable' };
+        await openTab(url, opener);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error instanceof SignedOutError ? 'signed_out' : 'unavailable' };
       }
     }
 

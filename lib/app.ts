@@ -28,7 +28,7 @@ export async function startScreenext({
   if (!pageType) return () => {};
 
   let linkEnabled = await clickThroughEnabled.getValue();
-  // Buttons inside widgets. Both only ever run from a click.
+  // Buttons inside widgets. Each only ever runs from a click.
   const actions: WidgetActions = {
     run: (msid) => void loader.start(msid),
     signIn: () => {
@@ -38,6 +38,10 @@ export async function startScreenext({
           else loader.rerender(); // re-enable the Sign in buttons
         })
         .catch(() => loader.rerender());
+    },
+    openReport: async (msid) => {
+      const res = await send({ type: 'screenext:openReport', msid });
+      return res.ok ? 'ok' : res.error;
     },
   };
   const loader = createStatsLoader({

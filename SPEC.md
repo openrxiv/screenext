@@ -1,6 +1,6 @@
 # Spec: screenext — V1.3
 
-Status: approved. V1.2 folded in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08. V1.3 (2026-12-09) is a design pass: the AI Check row sits at the end of each manuscript's status list, and Open in Curvenote is a button.
+Status: approved. V1.2 folded in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08. V1.3 (2026-12-09) is a design pass: the AI Check row sits at the end of each manuscript's status list, Open in Curvenote is a button, and finished checks get a View report link.
 
 ## Objective
 
@@ -211,6 +211,7 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
   - **Timed out:** "Taking longer than expected. Reload later to see the result."
   - **Error:** "Stats unavailable".
   - Button clicks never reach the host page's handlers, and each click sends one request.
+- **View report:** a finished check shows **View report ↗** after the percentages. It is a link-styled button, not a link: no report URL is ever in the page. A click asks the background, which makes one `check/status` call (not a scan) for a fresh `report_url`, accepts it only if it is https on the Screening origin, and opens it in a new tab next to the screener's tab (`tabs.create`, no extra permission). The URL is never cached, stored, logged or sent to the content script, as the API asks, so there is nothing to expire. If there's no link, or the person is signed out, the button says so for a few seconds and then comes back.
 - **Starting a check:** `POST /api/v1/check/new` is called only from a click on that manuscript's Run AI check / Run again / Try again button. `202` and `409` lead to polling; `429` shows the daily limit; `404`/`400` show the API's message; anything else offers Try again.
 - **Polling:** a check that is in progress (whether we started it or someone else did) is read with `check/status` every **5 s**, never faster, using one timer per page; ticks never overlap. Polling stops at `done` or `failed`, after **10 minutes** (Timed out), or when the page closes.
 - **Sign-in:** OAuth 2.1 with PKCE through `chrome.identity.launchWebAuthFlow`, redirecting to `https://<extension id>.chromiumapp.org/screening`. No client secret. The sign-in window opens only from a click (a widget's Sign in button or the options page). Renewal happens in one place, one at a time: refresh token first, then a silent sign-in. On `401` the call is retried once after renewal. Signing in anywhere refills signed-out widgets in every open tab (`auth:signedInAt` is watched; it holds no secret).
@@ -225,7 +226,7 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 - **Fixtures:** built from `samples/` by trimming and then scrubbing. Every person name, email address, ORCID iD and institution (for example "Berkeley") is replaced with an obvious placeholder (`Author One`, `author1@example.org`, `0000-0000-0000-0001`, `Example University`). Before any fixture is committed, a test fails if a fixture contains an email pattern or an ORCID pattern other than the placeholder ones. The fixtures include medRxiv variants, made by switching the host and the MSID prefix.
 - **Unit tests:** `isMsid` (both prefixes), the host list and match patterns, `buildClickThroughUrl` (keeps slashes, rejects non-MSIDs), `detectPageType` (queue / quicklist / view / none, on all four hosts), verdict formatting, the settings default `false`, and the background message handler (with `fakeBrowser`), including signed-out answers never being cached.
 - **Auth (injected `fetch`, identity and storage):** PKCE round trip; tokens stored in the right areas; one shared renewal; refresh before silent sign-in; a silent renewal never opens a window; `invalid_grant` and `401 invalid_token` drop the refresh token; transient failures keep it; after sign-out no silent sign-in or in-flight refresh signs the person back in.
-- **Screening client (fake API):** every state mapping, every start answer, `report_url` dropped, and the 6-call limit shared across calls.
+- **Screening client (fake API):** every state mapping, every start answer, `report_url` dropped from results and returned only by `reportUrl()` (https, Screening origin), and the 6-call limit shared across calls.
 - **DOM tests against fixtures from `samples/`:**
   - queue: 18 widgets, each placed after its item's link list and before its first Status `<dd>`;
   - quicklist: 143 widgets, each in the MSID cell after the link;
@@ -258,13 +259,12 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 11. `pnpm compile` and `pnpm test` pass.
 12. **Sign-in:** a signed-out widget shows "Sign in to Screening"; clicking it opens Screening's sign-in window, and afterwards widgets in every open tab fill in without a reload. Signing out on the options page stays signed out. Verified on a dev host with a real client ID on 2026-12-08.
 13. **Starting checks:** `check/new` is called only from a click on that manuscript's button. Run AI check goes through Check in progress to a verdict, polling every 5 s. Verified with a real scan on 2026-12-08.
-14. Tokens never reach content scripts or `stats:*` entries, and `report_url` is never stored.
+14. Tokens never reach content scripts or `stats:*` entries. `report_url` is never stored, logged or sent to a content script; View report opens a fresh one from the background.
 
 ## Out of Scope (Deferred)
 
 - **Prefilling bioRxiv fields from URL params:** likely V2. It writes to the host page, so it needs its own spec.
 - **Other Screening checks:** only the AI writing check (`pangram`) is shown. Others would need their own display.
-- **"View full report" (`report_url`):** the link lasts an hour, needs no sign-in and holds unpublished text, so it isn't used.
 - **Firefox, Edge and Safari builds:** WXT makes these a config change later.
 - **Chrome Web Store publishing and auto-update.**
 - **Click-through on by default:** this will happen once the Curvenote screening UX is ready for all screeners. It's a change to the default value and needs its own small delta spec.
