@@ -1,10 +1,11 @@
 // Page detection and every bioRxiv/medRxiv selector live here. Locators
-// depend only on elements and structural attributes, never on visible text
-// other than MSIDs, so they work on the scrubbed fixtures as well as the live
-// pages. A locator never guesses: an item whose insertion point can't be
-// found is skipped.
+// depend only on elements, structural attributes and MSIDs, never on other
+// visible text, so they work whichever lines a manuscript has and on the
+// scrubbed fixtures. A locator never guesses: if the preferred spot is
+// missing it falls back to a fixed one, and an item with neither is skipped.
 import { HOSTS } from './hosts';
 import { isMsid } from './msid';
+import { INDENT_PROPERTY } from './widget';
 
 export type PageType = 'queue' | 'quicklist' | 'view';
 
@@ -28,31 +29,76 @@ export interface WidgetSlot {
 
 
 /**
- * Queue: each item starts at <a name="MSID">. The widget goes immediately
- * before the item's first <dd> (its "Status:" line), i.e. below the
- * [Full MS Info] … [Top of queue] link list.
+ * Queue: each item starts at <a name="MSID">, followed by its link list and
+ * then its status list of <dd> lines (Status, Date Received, …, Archiving
+ * Status, sometimes Ingest RefID). The widget goes after the last line of
+ * that list, with its row lined up with the lines' labels.
  */
 function queueSlots(doc: Document): WidgetSlot[] {
   const anchors = [...doc.querySelectorAll('a[name]')].filter((a) => isMsid(a.getAttribute('name')));
   const slots: WidgetSlot[] = [];
   anchors.forEach((anchor, i) => {
     const nextAnchor = anchors[i + 1] ?? null;
-    const dd = firstElementAfter(doc, anchor, 'DD', nextAnchor);
-    if (!dd?.parentNode) return;
-    slots.push({ msid: anchor.getAttribute('name')!, insert: (host) => dd.before(host) });
+    const first = firstElementAfter(doc, anchor, (el) => el.tagName === 'DD', nextAnchor);
+    if (!first?.parentNode) return;
+    const last = lastStatusLine(doc, first, nextAnchor);
+    slots.push({
+      msid: anchor.getAttribute('name')!,
+      insert: (host) => {
+        last.after(host);
+        host.style.setProperty(INDENT_PROPERTY, textIndent(last, host));
+      },
+    });
   });
   return slots;
 }
 
-/** Walk forward in document order from `start` to the first `tagName`, stopping at `stop`. */
-function firstElementAfter(doc: Document, start: Element, tagName: string, stop: Element | null): Element | null {
+const hasText = (el: Element) => (el.textContent ?? '').trim() !== '';
+
+/**
+ * From the first status <dd>, step over the rest of the list: <dd>s with
+ * text, empty <dd>s, and the <font>s the page wraps some lines in without
+ * closing them. Anything else (the <br> after the list) ends it.
+ */
+function lastStatusLine(doc: Document, first: Element, stop: Element | null): Element {
+  const walker = doc.createTreeWalker(doc.body ?? doc.documentElement, NodeFilter.SHOW_ELEMENT);
+  let last = first;
+  walker.currentNode = lastDescendant(first);
+  let node: Node | null;
+  while ((node = walker.nextNode()) && node !== stop) {
+    const el = node as Element;
+    if (el.tagName === 'FONT') continue;
+    if (el.tagName !== 'DD') break;
+    if (hasText(el)) last = el;
+    walker.currentNode = lastDescendant(el);
+  }
+  return last;
+}
+
+/**
+ * How far right of the host the status line's text starts, as laid out on
+ * screen, so "AI Check:" lines up with "Status:" whatever the page's CSS.
+ * Falls back to the <dd>'s computed margin when there's no layout (tests).
+ */
+function textIndent(line: Element, host: HTMLElement): string {
+  const doc = line.ownerDocument;
+  const label = line.querySelector('strong, b') ?? line;
+  const textLeft = label.getBoundingClientRect().left;
+  const hostLeft = host.getBoundingClientRect().left;
+  if (textLeft > 0 || hostLeft > 0) return `${Math.max(0, Math.round(textLeft - hostLeft))}px`;
+  const margin = doc.defaultView?.getComputedStyle(line).marginLeft;
+  return margin && margin !== '0px' ? margin : '40px';
+}
+
+/** Walk forward in document order from `start` to the first element matching `test`, stopping at `stop`. */
+function firstElementAfter(doc: Document, start: Element, test: (el: Element) => boolean, stop: Element | null): Element | null {
   const walker = doc.createTreeWalker(doc.body ?? doc.documentElement, NodeFilter.SHOW_ELEMENT);
   // Start after the start element's own descendants.
   let node: Node | null = lastDescendant(start);
   walker.currentNode = node;
   while ((node = walker.nextNode())) {
     if (node === stop) return null;
-    if ((node as Element).tagName === tagName) return node as Element;
+    if (test(node as Element)) return node as Element;
   }
   return null;
 }
@@ -100,14 +146,19 @@ function findMsidCell(box: Element, msid: string): HTMLTableCellElement | null {
 
 /**
  * View: one manuscript, identified by the msid URL param and confirmed on the
- * page. The widget goes directly after the Jump to / Edit / File Management
- * dropdown table, above the "Status:" line.
+ * page. Its status lines (`<font><strong>Label:</strong> value</font><br>`)
+ * are all in the first <p> after the Jump to / Edit / File Management
+ * dropdowns (table.fullMSpulldownMain). The widget is appended to that <p>,
+ * so it ends the list whichever lines the manuscript has. Without the <p>, it
+ * goes directly after the dropdowns, above "Status:".
  */
 function viewSlots(doc: Document, url: URL): WidgetSlot[] {
   const msid = url.searchParams.get('msid');
   if (!msid || !isMsid(msid)) return [];
   const dropdowns = doc.querySelector('table.fullMSpulldownMain');
   if (!dropdowns || !doc.body?.textContent?.includes(msid)) return [];
+  const statusBlock = firstElementAfter(doc, dropdowns, (el) => el.tagName === 'P', null);
+  if (statusBlock) return [{ msid, insert: (host) => statusBlock.append(host) }];
   return [{ msid, insert: (host) => dropdowns.after(host) }];
 }
 

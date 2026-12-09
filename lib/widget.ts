@@ -27,26 +27,24 @@ export type WidgetState =
   /** The result couldn't be read (network, 5xx, rate limit). */
   | { kind: 'error' };
 
+/** Host style property: the left indent of the AI Check row, matching the page's own lines (e.g. a <dd>). */
+export const INDENT_PROPERTY = '--screenext-indent';
+
+// Matches the tracking pages' status lines: <font face="verdana,arial,helvetica" size="-1">
+// with a bold label. Custom properties survive `all: initial`, so the indent passes through.
 export const WIDGET_CSS = `
 :host {
   all: initial;
   display: block;
-  margin: 4px 0;
-  font: 12px/18px verdana, arial, helvetica, sans-serif;
-  color: #333;
+  font: small verdana, arial, helvetica, sans-serif;
+  color: #000;
 }
-.screenext-widget {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  min-height: 18px;
+.screenext-row {
+  padding-left: var(--screenext-indent, 0px);
+  min-height: 1.4em;
 }
-.screenext-brand { font-weight: bold; color: #555; }
-.screenext-metric-value { font-weight: bold; }
-.screenext-muted { color: #999; }
-.screenext-link { color: #1a5fb4; text-decoration: underline; }
-.screenext-link:hover { color: #0b3d75; }
+.screenext-label { font-weight: bold; }
+.screenext-muted { color: #666; }
 .screenext-button {
   font: inherit;
   color: #1a5fb4;
@@ -54,19 +52,37 @@ export const WIDGET_CSS = `
   border: 1px solid #9fb8d8;
   border-radius: 3px;
   padding: 0 6px;
-  line-height: 16px;
+  margin-left: 6px;
+  line-height: 1.4;
   cursor: pointer;
 }
+.screenext-label + .screenext-button { margin-left: 0; }
 .screenext-button:hover { background: #eef4fb; }
 .screenext-button:disabled { color: #999; border-color: #ccc; cursor: default; background: #fff; }
 .screenext-spinner {
-  width: 10px;
-  height: 10px;
+  display: inline-block;
+  vertical-align: middle;
+  width: 9px;
+  height: 9px;
+  margin-left: 6px;
   border: 2px solid #ccc;
   border-top-color: #777;
   border-radius: 50%;
   animation: screenext-spin 0.8s linear infinite;
 }
+.screenext-open {
+  display: inline-block;
+  margin: 6px 0 8px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  background: #1a5fb4;
+  color: #fff;
+  font-weight: bold;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.screenext-open:hover { background: #0b3d75; }
+.screenext-open:focus-visible { outline: 2px solid #0b3d75; outline-offset: 2px; }
 @keyframes screenext-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .screenext-spinner { animation: none; } }
 `;
@@ -113,8 +129,8 @@ export function formatFractions(v: Verdict): string {
   return `${percent(v.fractionAi)} AI · ${percent(v.fractionAiAssisted)} AI-assisted`;
 }
 
-/** The label before a result, and the placeholder's label, so nothing shifts when results arrive. */
-const LABEL = 'AI writing: ';
+/** The bold label before every state, so nothing shifts when results arrive. */
+const LABEL = 'AI Check:';
 
 export interface WidgetActions {
   /** Start the check for this manuscript (Run AI check / Run again / Try again). */
@@ -137,8 +153,10 @@ export function renderWidget(
   const root = widgetRoot(host);
   const msid = host.getAttribute(MSID_ATTRIBUTE) ?? '';
   root.dataset.state = state.kind === 'result' ? state.result.state : state.kind;
-  root.removeAttribute('title');
-  const children: Node[] = [span(doc, 'screenext-brand', 'Screening')];
+  // One row in the page's own "Label: value" style, then the optional Open button below it.
+  const row = doc.createElement('div');
+  row.className = 'screenext-row';
+  const children: Node[] = [span(doc, 'screenext-label', LABEL), doc.createTextNode(' ')];
 
   const button = (text: string, onClick: () => void) => {
     const el = doc.createElement('button');
@@ -160,22 +178,18 @@ export function renderWidget(
 
   switch (state.kind) {
     case 'placeholder':
-    case 'loading': {
-      const metric = span(doc, 'screenext-metric', LABEL);
-      metric.append(span(doc, 'screenext-metric-value screenext-muted', '—'));
-      children.push(metric);
+    case 'loading':
+      children.push(muted('—'));
       if (state.kind === 'loading') children.push(spinner(doc, 'Loading'));
       break;
-    }
     case 'result': {
       const { result } = state;
       switch (result.state) {
         case 'done': {
           const v = result.verdict!;
-          const metric = span(doc, 'screenext-metric', LABEL);
-          metric.append(span(doc, 'screenext-metric-value', v.prediction), doc.createTextNode(` · ${formatFractions(v)}`));
-          children.push(metric);
-          if (v.headline) root.title = v.headline;
+          const value = span(doc, 'screenext-value', `${v.prediction} · ${formatFractions(v)}`);
+          if (v.headline) value.title = v.headline;
+          children.push(value);
           break;
         }
         case 'not_started':
@@ -214,16 +228,18 @@ export function renderWidget(
       break;
   }
 
+  row.replaceChildren(...children);
+  const rows: Node[] = [row];
   // The link only needs the MSID, so it is offered in every state.
   const url = clickThroughEnabled ? buildClickThroughUrl(msid) : null;
   if (url) {
     const link = doc.createElement('a');
-    link.className = 'screenext-link';
+    link.className = 'screenext-link screenext-open';
     link.href = url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = 'Open in Curvenote ↗';
-    children.push(link);
+    rows.push(link);
   }
-  root.replaceChildren(...children);
+  root.replaceChildren(...rows);
 }

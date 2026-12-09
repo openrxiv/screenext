@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isMsid } from '../lib/msid';
 import { placeWidgets } from '../lib/placement';
-import { MSID_ATTRIBUTE, WIDGET_TAG } from '../lib/widget';
+import { INDENT_PROPERTY, MSID_ATTRIBUTE, WIDGET_TAG } from '../lib/widget';
 import { EXPECTED_COUNTS, fixtureUrl, loadFixture, precedes, type FixturePage, type Server } from './helpers';
 
 const SERVERS: Server[] = ['biorxiv', 'medrxiv'];
@@ -38,13 +38,13 @@ describe.each(SERVERS)('placeWidgets on %s', (server) => {
       const [first] = placeWidgets(doc, fixtureUrl(page, server));
       const root = first!.host.shadowRoot!.querySelector('.screenext-widget')!;
       expect(root.getAttribute('data-state')).toBe('placeholder');
-      expect(root.textContent).toContain('AI writing: —');
+      expect(root.textContent).toContain('AI Check: —');
       // Nothing leaks into the light DOM.
       expect(first!.host.childNodes).toHaveLength(0);
     });
   });
 
-  it('queue: widget sits below the item links and directly above its Status line', () => {
+  it('queue: widget sits at the end of the item\'s status list, indented like it', () => {
     const doc = loadFixture('queue', server);
     placeWidgets(doc, fixtureUrl('queue', server));
     const anchors = [...doc.querySelectorAll('a[name]')].filter((a) => isMsid(a.getAttribute('name')));
@@ -56,9 +56,20 @@ describe.each(SERVERS)('placeWidgets on %s', (server) => {
       // The item's view link ([Full MS Info]) is above the widget.
       const viewLink = doc.querySelector(`a[href*="msid=${msid}"]`)!;
       expect(precedes(viewLink, widget)).toBe(true);
-      const next = widget.nextElementSibling!;
-      expect(next.tagName).toBe('DD');
-      expect(next.textContent!.trim()).toMatch(/^Status:/);
+      // At the end of the status list: Archiving Status, or a line after it (Ingest RefID).
+      const last = widget.previousElementSibling!;
+      expect(last.tagName).toBe('DD');
+      expect(last.textContent!.trim()).not.toBe('');
+      const archiving = [...doc.querySelectorAll('strong')].find((s) => s.textContent!.trim() === 'Archiving Status:' && precedes(anchors[i]!, s))!;
+      expect(precedes(archiving, widget)).toBe(true);
+      // No status line follows before the list ends.
+      let next = widget.nextElementSibling;
+      while (next?.tagName === 'FONT') next = next.firstElementChild;
+      expect(next?.tagName === 'DD' && next.textContent!.trim() !== '').toBeFalsy();
+      // Below the whole status list: the item's Status line comes first.
+      const status = [...doc.querySelectorAll('dd')].find((dd) => precedes(anchors[i]!, dd) && /^Status:/.test(dd.textContent!.trim()));
+      expect(precedes(status!, widget)).toBe(true);
+      expect(widget.style.getPropertyValue(INDENT_PROPERTY)).toMatch(/^\d+px$/);
     });
   });
 
@@ -90,14 +101,72 @@ describe.each(SERVERS)('placeWidgets on %s', (server) => {
     }
   });
 
-  it('view: widget sits right after the dropdowns and above Status', () => {
+  it('view: widget sits on its own line at the end of the status block, unindented', () => {
     const doc = loadFixture('view', server);
     placeWidgets(doc, fixtureUrl('view', server));
     const [widget] = widgets(doc);
     expect(widget!.getAttribute(MSID_ATTRIBUTE)).toBe(`${server.toUpperCase()}/2017/008680`);
-    expect(widget!.previousElementSibling!.matches('table.fullMSpulldownMain')).toBe(true);
+    // The last child of the first <p> after the dropdowns: the end of the status list.
+    const block = widget!.parentElement!;
+    expect(block.tagName).toBe('P');
+    expect(block.lastElementChild).toBe(widget);
+    expect(precedes(doc.querySelector('table.fullMSpulldownMain')!, block)).toBe(true);
+    for (const label of block.querySelectorAll('strong')) expect(precedes(label, widget!)).toBe(true);
     const status = [...doc.querySelectorAll('strong')].find((s) => s.textContent!.trim() === 'Status:');
-    expect(precedes(widget!, status!)).toBe(true);
+    expect(precedes(status!, widget!)).toBe(true);
+    expect(widget!.style.getPropertyValue(INDENT_PROPERTY)).toBe('');
+  });
+});
+
+const removeArchivingLabels = (doc: Document) => {
+  for (const s of doc.querySelectorAll('strong')) if (s.textContent!.trim() === 'Archiving Status:') s.remove();
+};
+
+describe('queue status list with lines after Archiving Status', () => {
+  it('puts the widget after the Ingest RefID line, not between it and Archiving Status', () => {
+    const doc = loadFixture('queue', 'biorxiv');
+    const ingest = [...doc.querySelectorAll('dd')].find((dd) => dd.firstElementChild?.tagName === 'B')!;
+    expect(ingest).toBeDefined();
+    placeWidgets(doc, fixtureUrl('queue', 'biorxiv'));
+    expect(ingest.nextElementSibling!.tagName).toBe(WIDGET_TAG.toUpperCase());
+  });
+});
+
+describe('placement does not depend on label text', () => {
+  it('queue: the same spots with the Archiving Status labels removed', () => {
+    const before = loadFixture('queue', 'biorxiv');
+    placeWidgets(before, fixtureUrl('queue', 'biorxiv'));
+    const doc = loadFixture('queue', 'biorxiv');
+    removeArchivingLabels(doc);
+    expect(placeWidgets(doc, fixtureUrl('queue', 'biorxiv'))).toHaveLength(18);
+    const spot = (d: Document) => widgets(d).map((w) => (w.previousElementSibling!.textContent ?? '').replace('Archiving Status:', '').trim());
+    expect(spot(doc)).toEqual(spot(before));
+  });
+
+  it('queue: a list ending early (no lines after Status) still gets a widget, after Status', () => {
+    const doc = loadFixture('queue', 'biorxiv');
+    const anchors = [...doc.querySelectorAll('a[name]')].filter((a) => isMsid(a.getAttribute('name')));
+    const dds = [...doc.querySelectorAll('dd')].filter((dd) => precedes(anchors[0]!, dd) && precedes(dd, anchors[1]!));
+    for (const dd of dds.slice(1)) dd.remove();
+    placeWidgets(doc, fixtureUrl('queue', 'biorxiv'));
+    expect(widgets(doc)[0]!.previousElementSibling).toBe(dds[0]);
+  });
+
+  it('view: does not depend on the label, and ends the status list', () => {
+    const doc = loadFixture('view', 'biorxiv');
+    removeArchivingLabels(doc);
+    placeWidgets(doc, fixtureUrl('view', 'biorxiv'));
+    const widget = widgets(doc)[0]!;
+    expect(widget.parentElement!.tagName).toBe('P');
+    expect(widget.parentElement!.lastElementChild).toBe(widget);
+  });
+
+  it('view: widget goes right after the dropdowns when there is no status <p>', () => {
+    const doc = loadFixture('view', 'biorxiv');
+    const dropdowns = doc.querySelector('table.fullMSpulldownMain')!;
+    for (const p of doc.querySelectorAll('p')) if (precedes(dropdowns, p)) p.remove();
+    placeWidgets(doc, fixtureUrl('view', 'biorxiv'));
+    expect(widgets(doc)[0]!.previousElementSibling).toBe(dropdowns);
   });
 });
 

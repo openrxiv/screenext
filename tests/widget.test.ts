@@ -30,33 +30,33 @@ describe('widget', () => {
 
   it('renders a done verdict with the headline on hover', () => {
     const host = render(result({ state: 'done', verdict: VERDICT }));
-    expect(text(host)).toBe('ScreeningAI writing: Mixed · 12% AI · 21% AI-assisted');
-    expect(root(host).title).toBe('Some AI-assisted writing detected');
+    expect(text(host)).toBe('AI Check: Mixed · 12% AI · 21% AI-assisted');
+    expect(host.shadowRoot!.querySelector<HTMLElement>('.screenext-value')!.title).toBe('Some AI-assisted writing detected');
     expect(root(host).dataset.state).toBe('done');
   });
 
   it('keeps the placeholder label, so nothing shifts when results arrive', () => {
     const host = createWidgetHost(document, MSID);
-    expect(text(host)).toBe('ScreeningAI writing: —');
+    expect(text(host)).toBe('AI Check: —');
     expect(host.shadowRoot!.querySelector('.screenext-spinner')).toBeNull();
     renderWidget(host, { kind: 'loading' });
-    expect(text(host)).toBe('ScreeningAI writing: —');
+    expect(text(host)).toBe('AI Check: —');
     expect(host.shadowRoot!.querySelector('.screenext-spinner[role=status]')).not.toBeNull();
   });
 
   it.each([
-    [result({ state: 'not_started' }), 'ScreeningNot checkedRun AI check', ['Run AI check']],
-    [result({ state: 'in_progress' }), 'ScreeningCheck in progress', []],
-    [result({ state: 'failed', failure: { code: 'check_failed', message: 'The check could not be completed.' } }), 'ScreeningThe check could not be completed.Run again', ['Run again']],
-    [result({ state: 'failed', failure: { code: 'too_little_text', message: 'Too little text to check.' } }), 'ScreeningToo little text to check.', []],
-    [result({ state: 'failed', failure: { code: 'check_not_available', message: 'Not available.' } }), 'ScreeningNot available.', []],
-    [{ kind: 'signedOut' }, 'ScreeningSign in to Screening', ['Sign in to Screening']],
-    [{ kind: 'starting' }, 'ScreeningStarting check', []],
-    [{ kind: 'limited', resetsAt: null }, "ScreeningToday's limit on new checks has been reached", []],
-    [{ kind: 'startError', message: "Couldn't start the check.", retryable: true }, "ScreeningCouldn't start the check.Try again", ['Try again']],
-    [{ kind: 'startError', message: 'Not found.', retryable: false }, 'ScreeningNot found.', []],
-    [{ kind: 'timedOut' }, 'ScreeningTaking longer than expected. Reload later to see the result.', []],
-    [{ kind: 'error' }, 'ScreeningStats unavailable', []],
+    [result({ state: 'not_started' }), 'AI Check: Not checkedRun AI check', ['Run AI check']],
+    [result({ state: 'in_progress' }), 'AI Check: Check in progress', []],
+    [result({ state: 'failed', failure: { code: 'check_failed', message: 'The check could not be completed.' } }), 'AI Check: The check could not be completed.Run again', ['Run again']],
+    [result({ state: 'failed', failure: { code: 'too_little_text', message: 'Too little text to check.' } }), 'AI Check: Too little text to check.', []],
+    [result({ state: 'failed', failure: { code: 'check_not_available', message: 'Not available.' } }), 'AI Check: Not available.', []],
+    [{ kind: 'signedOut' }, 'AI Check: Sign in to Screening', ['Sign in to Screening']],
+    [{ kind: 'starting' }, 'AI Check: Starting check', []],
+    [{ kind: 'limited', resetsAt: null }, "AI Check: Today's limit on new checks has been reached", []],
+    [{ kind: 'startError', message: "Couldn't start the check.", retryable: true }, "AI Check: Couldn't start the check.Try again", ['Try again']],
+    [{ kind: 'startError', message: 'Not found.', retryable: false }, 'AI Check: Not found.', []],
+    [{ kind: 'timedOut' }, 'AI Check: Taking longer than expected. Reload later to see the result.', []],
+    [{ kind: 'error' }, 'AI Check: Stats unavailable', []],
   ] as Array<[WidgetState, string, string[]]>)('renders %j', (state, expected, buttonLabels) => {
     const host = render(state, { run: vi.fn(), signIn: vi.fn() });
     expect(text(host)).toBe(expected);
@@ -84,6 +84,17 @@ describe('widget', () => {
     buttons(render({ kind: 'signedOut' }, actions))[0]!.click();
     expect(actions.signIn).toHaveBeenCalledTimes(1);
     expect(actions.run).not.toHaveBeenCalled();
+  });
+
+  it('puts Open in Curvenote on its own line below the AI Check row, as a button-styled link', () => {
+    const host = createWidgetHost(document, MSID);
+    renderWidget(host, result({ state: 'done', verdict: VERDICT }), { clickThroughEnabled: true });
+    const [row, link] = [...root(host).children];
+    expect(row!.className).toBe('screenext-row');
+    expect(row!.textContent).toBe('AI Check: Mixed · 12% AI · 21% AI-assisted');
+    expect(link!.tagName).toBe('A');
+    expect(link!.classList.contains('screenext-open')).toBe(true);
+    expect(link!.textContent).toBe('Open in Curvenote ↗');
   });
 
   it('disables buttons when no actions are wired', () => {

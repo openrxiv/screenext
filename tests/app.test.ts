@@ -63,7 +63,7 @@ describe('startScreenext', () => {
     expect(widgets).toHaveLength(EXPECTED_COUNTS[page]);
     for (const w of widgets) expect(RESULT_STATES).toContain(stateOf(w));
     const done = widgets.find((w) => stateOf(w) === 'done');
-    if (page !== 'view') expect(done!.shadowRoot!.textContent).toMatch(/AI writing: (AI|Mixed|Human) · \d{1,3}% AI · \d{1,3}% AI-assisted/);
+    if (page !== 'view') expect(done!.shadowRoot!.textContent).toMatch(/AI Check: (AI|Mixed|Human) · \d{1,3}% AI · \d{1,3}% AI-assisted/);
   });
 
   it('never re-reads a done verdict on a revisit', async () => {

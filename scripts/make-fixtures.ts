@@ -26,7 +26,7 @@ const PLACEHOLDER = 'Redacted';
 const KEPT_LABELS = new Set(
   [
     '[Full MS Info]', '[Abstract]', '[Create a Note]', '[Top of queue]',
-    'Status:', 'jump to', 'edit', 'file management', 'Select for Q',
+    'Status:', 'Archiving Status:', 'jump to', 'edit', 'file management', 'Select for Q',
   ].map((s) => s.toLowerCase()),
 );
 

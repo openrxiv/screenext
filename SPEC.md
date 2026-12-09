@@ -1,12 +1,12 @@
-# Spec: screenext — V1.2
+# Spec: screenext — V1.3
 
-Status: approved. V1.2 folds in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08.
+Status: approved. V1.2 folded in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08. V1.3 (2026-12-09) is a design pass: the AI Check row sits at the end of each manuscript's status list, and Open in Curvenote is a button.
 
 ## Objective
 
 screenext is a Chrome extension for openRxiv screeners who work in the bioRxiv and medRxiv submission tracking systems. The two sites are identical apart from domain and branding. It provides temporary interoperability between those systems and the next-generation Curvenote screening system. It adds a small widget next to each manuscript shown on the tracking pages listed below. Each widget:
 
-1. Shows the result of the **AI writing check** (run by Pangram) for its manuscript, read from openRxiv Screening with the screener's own Screening account, for example **"AI writing: Mixed · 12% AI · 21% AI-assisted"**. If the manuscript hasn't been checked, the widget offers a **Run AI check** button. (V1.0 and V1.1 showed a single mock "AI-generated: NN%" stat.)
+1. Shows the result of the **AI writing check** (run by Pangram) for its manuscript, read from openRxiv Screening with the screener's own Screening account, for example "**AI Check:** Mixed · 12% AI · 21% AI-assisted", styled like the page's own status lines. If the manuscript hasn't been checked, the widget offers a **Run AI check** button. (V1.0 and V1.1 showed a single mock "AI-generated: NN%" stat.)
 2. Can optionally show a **click-through link** to the openRxiv Curvenote screening service:
    `https://openrxiv-screening.curvenote.com/screen/{MSID}`
    (for example, `https://openrxiv-screening.curvenote.com/screen/BIORXIV/2026/111111`).
@@ -44,13 +44,15 @@ Placement was worked out from the saved bioRxiv pages in `samples/`. The medRxiv
 
 | Page | URL match | Item locator (MSID source) | Widget position | Count in sample |
 |---|---|---|---|---|
-| **Queue** | `https://<host>/tracking/queue*`, without `quickList=true` | `a[name]` whose name is an MSID (`<a name="BIORXIV/2017/008680">`) | New row after that item's link list (`[Full MS Info]` … `[Create a Note]` … `[Top of queue]`), before its first `<dd>` (**Status:**) | 18 |
+| **Queue** | `https://<host>/tracking/queue*`, without `quickList=true` | `a[name]` whose name is an MSID (`<a name="BIORXIV/2017/008680">`) | At the end of that item's status list: after its last `<dd>` with text, stepping over empty `<dd>`s and the page's unclosed `<font>`s, so it follows Archiving Status or any line after it (e.g. Ingest RefID). The AI Check row is indented to line up with the status labels, measured from the page's layout | 18 |
 | **Quicklist** | `https://<host>/tracking/queue*` with `quickList=true` | `input[name=msid]` with `.type === 'checkbox'`. The widget goes in the same row's cell whose text starts with the MSID. Staff see the MSID as a `/tracking/view` link; the `ae` role sees plain text followed by tags such as "AIMR". | Inside that cell, at the end (below the MSID) | 143 (staff), 17 (ae) |
-| **View** | `https://<host>/tracking/view*` | `msid` URL param, checked against the page | New row after `table.fullMSpulldownMain` (the Jump to / Edit / File Management dropdowns), before **Status:** | 1 |
+| **View** | `https://<host>/tracking/view*` | `msid` URL param, checked against the page | Appended to the first `<p>` after `table.fullMSpulldownMain`, which holds every status line, so it ends the list whichever lines the manuscript has. Unindented like the page's lines. Fallback: after `table.fullMSpulldownMain` (the Jump to / Edit / File Management dropdowns), before **Status:** | 1 |
 
 Role variants: the `ae` role has no queue page. Its view page was confirmed by hand on 2026-12-02 to work with the locator above. Its quicklist differs from staff's, as noted in the table.
 
-The page type comes from the URL: the path, plus `quickList=true` for the quicklist. Each page type has a locator in `lib/pages.ts`. If a locator finds no anchor for an item, that item is skipped quietly. The extension never guesses where to put a widget.
+The page type comes from the URL: the path, plus `quickList=true` for the quicklist. Each page type has a locator in `lib/pages.ts`. Locators rely only on structure and MSIDs, never on other visible text, so they work whichever lines a manuscript has. If the preferred spot is missing, a locator uses its fixed fallback; if that is missing too, the item is skipped quietly. The extension never guesses where to put a widget.
+
+**Layout:** the widget is two lines. First, "**AI Check:**" in bold followed by the result, a message or a button, in the page's font (`verdana`, `small`). Second, when click-through is on, a solid blue **Open in Curvenote ↗** button aligned fully left (not indented).
 
 ## Assumptions
 
@@ -198,8 +200,9 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 
   Rejected alternatives: fetching everything in chunks right after load spends API calls on rows nobody looks at. Inserting widgets lazily makes the page jump as rows grow. The page's `localStorage` belongs to the bioRxiv origin and its scripts can read it. IndexedDB is more machinery than a key-value cache needs. All the numbers (`PENDING_STALE_AFTER`, `EXPIRE_AFTER`, lookahead, batch size, debounce, concurrency, spinner delay, poll interval and give-up time) are constants in `lib/tuning.ts`.
 - **Widget states:** widget errors never throw into the host page, and every state keeps the same one-line layout.
-  - **Placeholder / loading:** "AI writing: —".
-  - **Done:** "AI writing: Mixed · 12% AI · 21% AI-assisted", with the API's headline as hover text.
+  - Every state starts with the bold label "AI Check:". There is no "Screening" brand.
+  - **Placeholder / loading:** "AI Check: —".
+  - **Done:** "AI Check: Mixed · 12% AI · 21% AI-assisted", with the API's headline as hover text on the result.
   - **Not checked:** "Not checked" + **Run AI check**.
   - **In progress:** "Check in progress" with a spinner.
   - **Failed:** the API's message + **Run again**, except for `too_little_text` and `check_not_available`, where retrying can't help.
