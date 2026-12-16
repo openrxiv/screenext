@@ -14,8 +14,8 @@ export const PENDING_STALE_AFTER_MS = 5 * MINUTE;
 export const EXPIRE_AFTER_MS = 30 * DAY;
 /** How far ahead of the viewport widgets start loading, in viewport heights. */
 export const LOOKAHEAD_VIEWPORTS = 2;
-/** Maximum MSIDs per fetchStats message (the client fans them out, 6 calls at a time). */
-export const BATCH_SIZE = 50;
+/** Maximum MSIDs per fetchStats message: one batch status call (STATUS_BATCH_SIZE). */
+export const BATCH_SIZE = 100;
 /** How long to collect wanted MSIDs before sending a (non-first) batch. */
 export const BATCH_DEBOUNCE_MS = 100;
 /** Maximum fetchStats messages in flight per page. */

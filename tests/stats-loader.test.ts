@@ -151,18 +151,19 @@ describe('stats loader', () => {
 
   it('debounces later batches and caps their size', async () => {
     const t = setup();
-    const ws = t.widgets(200);
+    const later = BATCH_SIZE + 29; // one full batch, then a partial one
+    const ws = t.widgets(later + 1);
     await t.loader.add(ws);
     FakeObserver.last.intersect([ws[0]!.host]);
     t.fetches[0]!.resolve();
     await settle();
 
-    FakeObserver.last.intersect(ws.slice(1, 80).map((w) => w.host));
+    FakeObserver.last.intersect(ws.slice(1).map((w) => w.host));
     expect(t.fetchCalls()).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(BATCH_DEBOUNCE_MS - 1);
     expect(t.fetchCalls()).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(t.fetchCalls().slice(1).map((b) => b.length)).toEqual([BATCH_SIZE, 79 - BATCH_SIZE]);
+    expect(t.fetchCalls().slice(1).map((b) => b.length)).toEqual([BATCH_SIZE, 29]);
   });
 
   it(`never has more than ${MAX_CONCURRENT_REQUESTS} requests in flight`, async () => {

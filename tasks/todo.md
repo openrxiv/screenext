@@ -108,3 +108,17 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
   - Acceptance: with a real client ID (the admin has added our extension ID) and an API Screener account, a real sign-in shows real verdicts on the dev host. Run AI check on one unchecked test manuscript (this costs one real scan) and confirm it polls through to the verdict. Re-check the API draft for changes. Fold the delta into SPEC.md (V1.2) and mark it implemented.
   - Verify: `pnpm compile && pnpm test && pnpm build`, plus the manual check (spec criteria 1, 2 and 11).
   - Files: `SPEC.md`, `SPEC-screening-api.md`, `tasks/todo.md`
+
+---
+
+# Tasks: Batch status reads (SPEC-batch-status.md, approved 2026-12-16)
+
+- [x] **Task 15: Batch client** ⏸: done 2026-12-16. 257 tests pass.
+  - Acceptance: `getResults` sends one `POST /api/v1/check/status/batch` per 100 MSIDs, at most 2 calls in flight across all tabs, and reads the entries as in New Behavior 2–3. `BATCH_SIZE` is 100. Loading stays visibility-driven.
+  - Verify: `pnpm compile && pnpm test`, for spec criteria 1–3.
+  - Files: `lib/screening-api.ts`, `lib/tuning.ts`, `tests/screening-api.test.ts`, `tests/stats-loader.test.ts`
+
+- [ ] **Task 16: Live check and spec fold-in** ⏸
+  - Acceptance: on a dev host with a real client ID, a quicklist first visit shows `status/batch` requests in DevTools and no `check/status` requests. Polling a running check and View report still work. Fold the delta into SPEC.md (V1.4) as listed in the delta, and mark it implemented.
+  - Verify: the manual check (spec criterion 4), plus `pnpm compile && pnpm test && pnpm build`.
+  - Files: `SPEC.md`, `SPEC-batch-status.md`, `SPEC-screening-api.md`, `tasks/todo.md`

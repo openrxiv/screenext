@@ -91,45 +91,103 @@ function fakeApi(handler: (path: string, init?: RequestInit) => Response | Promi
   return vi.fn<ApiFetch>(async (path, init) => handler(path, init));
 }
 
+// Batch entries as draft 0.4 (9 Dec) gives them.
+const notStarted = (msid: string) => ({
+  msid,
+  check_name: 'pangram',
+  status: 'not_started',
+  started_at: null,
+  finished_at: null,
+  verdict: null,
+  error: null,
+  report_url: null,
+  report_url_expires_at: null,
+});
+const invalid = (msid: string) => ({
+  ...notStarted(msid),
+  status: 'invalid',
+  error: { code: 'invalid_msid', message: "The msid isn't one Screening recognizes." },
+});
+const ids = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `BIORXIV/2026/${String(from + i).padStart(6, '0')}`);
+const sent = (init?: RequestInit) => JSON.parse(String(init?.body)) as { check_name: string; msids: string[] };
+/** Answers every batch with `entry(msid)` for each MSID sent, in order. */
+const batchApi = (entry: (msid: string) => unknown = done) =>
+  fakeApi((_path, init) => json(200, { checks: sent(init).msids.map(entry) }));
+
 describe('getResults', () => {
-  it('calls status once per MSID with msid and check_name, using GET', async () => {
-    const api = fakeApi(() => json(200, done()));
-    await createScreeningClient(api).getResults([A]);
+  it('posts one batch status call with check_name and the MSIDs in order', async () => {
+    const api = batchApi();
+    await createScreeningClient(api).getResults([A, B]);
     expect(api).toHaveBeenCalledTimes(1);
     const [path, init] = api.mock.calls[0]!;
-    const url = new URL(path, 'https://x');
-    expect(url.pathname).toBe('/api/v1/check/status');
-    expect(url.searchParams.get('msid')).toBe(A);
-    expect(url.searchParams.get('check_name')).toBe(CHECK_NAME);
-    expect(path).toContain('BIORXIV%2F2026%2F000000');
-    expect(init?.method ?? 'GET').toBe('GET');
+    expect(path).toBe('/api/v1/check/status/batch');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
+    expect(sent(init)).toEqual({ check_name: CHECK_NAME, msids: [A, B] });
   });
 
-  it('maps answers: done, not started, not available; drops transient failures', async () => {
-    const answers: Record<string, () => Response> = {
-      'BIORXIV/2026/000001': () => json(200, done('BIORXIV/2026/000001')),
-      'BIORXIV/2026/000002': () => refusal(404, 'check_not_started'),
-      'BIORXIV/2026/000003': () => refusal(404, 'check_not_available'),
-      'BIORXIV/2026/000004': () => refusal(503, 'archive_unavailable'),
-      'BIORXIV/2026/000005': () => refusal(429, 'too_many_requests'),
-      'BIORXIV/2026/000006': () => refusal(400, 'invalid_msid'),
-      'BIORXIV/2026/000007': () => new Response('<html>oops</html>', { status: 200 }),
+  it('splits 143 MSIDs into calls of 100 and 43, de-duplicates, and skips non-MSIDs', async () => {
+    const api = batchApi();
+    const msids = ids(143);
+    const results = await createScreeningClient(api).getResults([...msids, msids[0]!, 'not-an-msid']);
+    expect(api.mock.calls.map(([, init]) => sent(init).msids)).toEqual([msids.slice(0, 100), msids.slice(100)]);
+    expect(results.size).toBe(143);
+    expect(api.mock.calls.every(([path]) => path === '/api/v1/check/status/batch')).toBe(true);
+  });
+
+  it('maps entries: done, in progress, failed, not started; leaves out invalid, mismatched and malformed ones', async () => {
+    const [d, r, f, n, i, m, x] = ids(7);
+    const entries: Record<string, unknown> = {
+      [d!]: done(d),
+      [r!]: { ...running(r), status: 'loading' },
+      [f!]: { ...failed('too_little_text', 'Too little text.'), msid: f },
+      [n!]: notStarted(n!),
+      [i!]: invalid(i!),
+      [m!]: done(B), // for another manuscript
+      [x!]: { ...done(x), verdict: null }, // done without a verdict
     };
-    const api = fakeApi((path) => answers[new URL(path, 'https://x').searchParams.get('msid')!]!());
-    const results = await createScreeningClient(api).getResults(Object.keys(answers));
-    expect([...results.keys()]).toEqual(['BIORXIV/2026/000001', 'BIORXIV/2026/000002', 'BIORXIV/2026/000003']);
-    expect(results.get('BIORXIV/2026/000001')!.state).toBe('done');
-    expect(results.get('BIORXIV/2026/000002')).toEqual({ msid: 'BIORXIV/2026/000002', state: 'not_started' });
-    expect(results.get('BIORXIV/2026/000003')).toMatchObject({ state: 'failed', failure: { code: 'check_not_available' } });
+    const results = await createScreeningClient(batchApi((msid) => entries[msid])).getResults(Object.keys(entries));
+    expect([...results.keys()]).toEqual([d, r, f, n]);
+    expect(results.get(d!)).toMatchObject({ state: 'done', verdict: VERDICT });
+    expect(results.get(r!)).toEqual({ msid: r, state: 'in_progress' });
+    expect(results.get(f!)).toMatchObject({ state: 'failed', failure: { code: 'too_little_text' } });
+    expect(results.get(n!)).toEqual({ msid: n, state: 'not_started' });
   });
 
-  it('drops an MSID whose request fails on the network, keeping the others', async () => {
-    const api = fakeApi((path) => {
-      if (path.includes('MEDRXIV')) throw new TypeError('Failed to fetch');
-      return json(200, done());
-    });
+  it('matches entries by position: a not_started entry for another MSID is left out', async () => {
+    const api = fakeApi(() => json(200, { checks: [notStarted(B), done(B)] }));
     const results = await createScreeningClient(api).getResults([A, B]);
-    expect([...results.keys()]).toEqual([A]);
+    expect([...results.keys()]).toEqual([B]);
+  });
+
+  it('leaves out the whole call when checks is missing or the wrong length', async () => {
+    for (const body of [{}, { checks: [done(A)] }, { checks: 'nope' }, null]) {
+      const results = await createScreeningClient(fakeApi(() => json(200, body))).getResults([A, B]);
+      expect(results.size).toBe(0);
+    }
+    const html = await createScreeningClient(fakeApi(() => new Response('<html>oops</html>', { status: 200 }))).getResults([A]);
+    expect(html.size).toBe(0);
+  });
+
+  it('marks every MSID failed when the check is not available, and leaves out transient refusals', async () => {
+    const off = await createScreeningClient(fakeApi(() => refusal(404, 'check_not_available'))).getResults([A, B]);
+    expect([...off.values()]).toEqual([
+      { msid: A, state: 'failed', failure: { code: 'check_not_available', message: 'msg check_not_available' } },
+      { msid: B, state: 'failed', failure: { code: 'check_not_available', message: 'msg check_not_available' } },
+    ]);
+    for (const answer of [() => refusal(400, 'invalid_request'), () => refusal(429, 'too_many_requests'), () => refusal(503, 'oops')]) {
+      expect((await createScreeningClient(fakeApi(answer)).getResults([A])).size).toBe(0);
+    }
+  });
+
+  it('leaves out a chunk whose call fails on the network, keeping the others', async () => {
+    let call = 0;
+    const api = fakeApi((_path, init) => {
+      if (call++ === 0) throw new TypeError('Failed to fetch');
+      return json(200, { checks: sent(init).msids.map(done) });
+    });
+    const results = await createScreeningClient(api).getResults(ids(150));
+    expect(results.size).toBe(50);
   });
 
   it('throws SignedOutError when auth has no token, or the API still says 401', async () => {
@@ -141,47 +199,28 @@ describe('getResults', () => {
     );
   });
 
-  it('keeps at most 6 calls in flight, de-duplicates, and skips non-MSIDs', async () => {
+  it('keeps at most 2 calls in flight, shared across overlapping requests (loading and polling, every tab)', async () => {
     let inFlight = 0;
     let peak = 0;
-    const api = fakeApi(async (path) => {
+    const api = fakeApi(async (_path, init) => {
       inFlight++;
       peak = Math.max(peak, inFlight);
       await new Promise((r) => setTimeout(r, 1));
       inFlight--;
-      return json(200, done(new URL(path, 'https://x').searchParams.get('msid')!));
-    });
-    const msids = Array.from({ length: 20 }, (_, i) => `BIORXIV/2026/${String(i).padStart(6, '0')}`);
-    const results = await createScreeningClient(api).getResults([...msids, msids[0]!, 'not-an-msid']);
-    expect(results.size).toBe(20);
-    expect(api).toHaveBeenCalledTimes(20);
-    expect(peak).toBe(6);
-  });
-
-  it('shares the 6-call limit across overlapping requests (loading and polling, every tab)', async () => {
-    let inFlight = 0;
-    let peak = 0;
-    const api = fakeApi(async (path) => {
-      inFlight++;
-      peak = Math.max(peak, inFlight);
-      await new Promise((r) => setTimeout(r, 1));
-      inFlight--;
-      return json(200, done(new URL(path, 'https://x').searchParams.get('msid')!));
+      return json(200, { checks: sent(init).msids.map(done) });
     });
     const client = createScreeningClient(api);
-    const batch = (from: number) => Array.from({ length: 10 }, (_, i) => `BIORXIV/2026/${String(from + i).padStart(6, '0')}`);
-    const [a, b, c] = await Promise.all([client.getResults(batch(0)), client.getResults(batch(100)), client.getResults(batch(200))]);
-    expect(a.size + b.size + c.size).toBe(30);
-    expect(peak).toBe(6);
+    const [a, b, c] = await Promise.all([client.getResults(ids(250)), client.getResults(ids(10, 1000)), client.getResults(ids(10, 2000))]);
+    expect(a.size + b.size + c.size).toBe(270);
+    expect(api).toHaveBeenCalledTimes(5);
+    expect(peak).toBe(2);
   });
 
-  it('never starts a check', async () => {
-    const api = fakeApi((path) => (path.includes('MEDRXIV') ? refusal(404, 'check_not_started') : json(200, running())));
-    await createScreeningClient(api).getResults([A, B]);
-    for (const [path, init] of api.mock.calls) {
-      expect(path).not.toContain('/check/new');
-      expect(init?.method ?? 'GET').toBe('GET');
-    }
+  it('never starts a check, and never keeps report_url', async () => {
+    const api = batchApi((msid) => (msid === B ? notStarted(B) : running(msid)));
+    const results = await createScreeningClient(api).getResults([A, B]);
+    for (const [path] of api.mock.calls) expect(path).not.toContain('/check/new');
+    expect(JSON.stringify([...results.values()])).not.toContain('report');
   });
 });
 

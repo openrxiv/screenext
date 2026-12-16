@@ -1,14 +1,17 @@
 // Client for the Screening API's AI writing check (SPEC-screening-api.md).
 // Maps the API's check objects and refusals onto the few states the widget
-// shows. `report_url` is never kept: check results drop it, and reportUrl()
+// shows. Page loads and polls read with batch status calls (SPEC-batch-status.md).
+// `report_url` is never kept: check results drop it, and reportUrl()
 // hands a fresh one straight to whoever opens it. It must not be stored or logged.
 import { SignedOutError, type Auth } from './auth';
 import { isMsid } from './msid';
 import { SCREENING_API_URL } from './screening-config';
 
 export const CHECK_NAME = 'pangram';
-/** Status calls in flight at once (SPEC-screening-api.md → New Behavior 5). */
-export const MAX_CONCURRENT_STATUS_CALLS = 6;
+/** Most MSIDs one batch status call takes (SPEC-batch-status.md). */
+export const STATUS_BATCH_SIZE = 100;
+/** API calls in flight at once, across every tab (SPEC-batch-status.md → New Behavior 1). */
+export const MAX_CONCURRENT_CALLS = 2;
 
 export interface Verdict {
   prediction: string; // 'AI' | 'Mixed' | 'Human' today; shown as given
@@ -145,7 +148,7 @@ function createLimiter(limit: number) {
 
 export function createScreeningClient(
   api: ApiFetch,
-  { concurrency = MAX_CONCURRENT_STATUS_CALLS, origin = new URL(SCREENING_API_URL).origin } = {},
+  { concurrency = MAX_CONCURRENT_CALLS, origin = new URL(SCREENING_API_URL).origin } = {},
 ): ScreeningClient {
   // One limit for the whole worker: loading batches and polls from every tab share it.
   const limit = createLimiter(concurrency);
@@ -161,24 +164,50 @@ export function createScreeningClient(
     }
   }
 
-  async function status(msid: string): Promise<CheckResult | null> {
-    const response = await statusCall(msid);
-    if (!response) return null;
-    if (response.ok) return parseCheck(await response.json().catch(() => null), msid);
-    if (response.status === 401) throw new SignedOutError();
-    const { code, message } = await errorOf(response);
-    if (response.status === 404 && code === 'check_not_started') return { msid, state: 'not_started' };
-    if (response.status === 404 && code === 'check_not_available') {
-      return { msid, state: 'failed', failure: { code, message } };
+  /**
+   * One POST check/status/batch for up to STATUS_BATCH_SIZE MSIDs. Entries are
+   * matched by position and must echo the MSID sent. Transient failures and
+   * malformed answers give an empty list. Throws SignedOutError.
+   */
+  async function batchStatus(msids: string[]): Promise<CheckResult[]> {
+    let response: Response;
+    try {
+      response = await api('/api/v1/check/status/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ check_name: CHECK_NAME, msids }),
+      });
+    } catch (error) {
+      if (error instanceof SignedOutError) throw error;
+      return []; // network: transient
     }
-    return null; // 400 invalid_msid, 429, 5xx: nothing to show or cache
+    if (response.status === 401) throw new SignedOutError();
+    if (!response.ok) {
+      const { code, message } = await errorOf(response);
+      // The check is off or doesn't exist: the same for every manuscript, and retrying can't help.
+      if (response.status === 404 && code === 'check_not_available') {
+        return msids.map((msid) => ({ msid, state: 'failed', failure: { code, message } }));
+      }
+      return []; // 400, 429, 5xx: nothing to show or cache
+    }
+    const body = (await response.json().catch(() => null)) as { checks?: unknown } | null;
+    const checks = body?.checks;
+    if (!Array.isArray(checks) || checks.length !== msids.length) return [];
+    return msids.flatMap((msid, i): CheckResult[] => {
+      const entry = checks[i] as { msid?: unknown; status?: unknown } | null;
+      if (entry?.status === 'not_started') return entry.msid === msid ? [{ msid, state: 'not_started' }] : [];
+      const result = parseCheck(entry, msid); // null for invalid, mismatched or malformed entries
+      return result ? [result] : [];
+    });
   }
 
   return {
     async getResults(msids) {
       const unique = [...new Set(msids)].filter(isMsid);
-      const results = await Promise.all(unique.map((msid) => limit(() => status(msid))));
-      return new Map(results.filter((r): r is CheckResult => r !== null).map((r) => [r.msid, r]));
+      const chunks: string[][] = [];
+      for (let i = 0; i < unique.length; i += STATUS_BATCH_SIZE) chunks.push(unique.slice(i, i + STATUS_BATCH_SIZE));
+      const results = await Promise.all(chunks.map((chunk) => limit(() => batchStatus(chunk))));
+      return new Map(results.flat().map((r) => [r.msid, r]));
     },
 
     async startCheck(msid) {
