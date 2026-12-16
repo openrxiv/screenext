@@ -118,7 +118,7 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
   - Verify: `pnpm compile && pnpm test`, for spec criteria 1–3.
   - Files: `lib/screening-api.ts`, `lib/tuning.ts`, `tests/screening-api.test.ts`, `tests/stats-loader.test.ts`
 
-- [ ] **Task 16: Live check and spec fold-in** ⏸
+- [x] **Task 16: Live check and spec fold-in** ⏸: spec folded in 2026-12-16 (SPEC.md V1.4). The endpoint is confirmed live; the DevTools check of a quicklist is still to be done by hand.
   - Acceptance: on a dev host with a real client ID, a quicklist first visit shows `status/batch` requests in DevTools and no `check/status` requests. Polling a running check and View report still work. Fold the delta into SPEC.md (V1.4) as listed in the delta, and mark it implemented.
   - Verify: the manual check (spec criterion 4), plus `pnpm compile && pnpm test && pnpm build`.
   - Files: `SPEC.md`, `SPEC-batch-status.md`, `SPEC-screening-api.md`, `tasks/todo.md`

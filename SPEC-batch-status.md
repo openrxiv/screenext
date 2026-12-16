@@ -1,6 +1,6 @@
 # Spec Delta: Batch status reads
 
-Status: approved (2026-12-16). The batch endpoint is live, so there is no fallback to single status calls.
+Status: implemented (2026-12-16). Folded into [SPEC.md](SPEC.md) as V1.4. The batch endpoint is live, so there is no fallback to single status calls.
 
 Source: Curvenote's *Screening API*, still labelled draft 0.4 but re-dated 9 December 2026, in `samples/screening-api.html` (gitignored). The new version adds `POST /api/v1/check/status/batch`, which answers our feedback items 1 and 2 (SPEC-screening-api.md → Feedback).
 

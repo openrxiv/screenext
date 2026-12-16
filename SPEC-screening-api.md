@@ -120,8 +120,8 @@ See [SPEC.md](SPEC.md) → Behavior Details and Configuration:
 
 ## Feedback for Curvenote (their open questions)
 
-1. **Batch status read** of up to 50 MSIDs in one call. A 143-row quicklist would otherwise mean 143 calls on a first visit.
-2. Answer **`200` with `status: "not_started"`** instead of `404 check_not_started`. It's a normal state for us, and it would fit a batch answer.
+1. **Batch status read** of up to 50 MSIDs in one call. *Answered in the 9 December draft (`check/status/batch`, up to 100); see SPEC-batch-status.md.* A 143-row quicklist would otherwise mean 143 calls on a first visit.
+2. Answer **`200` with `status: "not_started"`** instead of `404 check_not_started`. It's a normal state for us, and it would fit a batch answer. *Answered: batch entries use `status: "not_started"`.*
 3. Chrome only for now. Each person being invited and given the API Screener role is fine for our few testers.
 4. The verdict is enough for the widget. Please keep `/screen/{MSID}` stable for signed-in screeners.
 5. **A token revoke endpoint** (e.g. RFC 7009 `/oauth/revoke`). Sign-out is local today, so a refresh token already issued stays valid until it expires within a day. Also, a silent `launchWebAuthFlow` succeeds while the browser's Screening session is live, so the extension had to add its own "signed out on purpose" flag.

@@ -1,6 +1,6 @@
-# Spec: screenext — V1.3
+# Spec: screenext — V1.4
 
-Status: approved. V1.2 folded in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08. V1.3 (2026-12-09) is a design pass: the AI Check row sits at the end of each manuscript's status list, Open in Curvenote is a button, and finished checks get a View report link.
+Status: approved. V1.2 folded in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08. V1.3 (2026-12-09) is a design pass: the AI Check row sits at the end of each manuscript's status list, Open in Curvenote is a button, and finished checks get a View report link. V1.4 (2026-12-16) folds in [SPEC-batch-status.md](SPEC-batch-status.md): page loads and polls read status with batch calls of up to 100 MSIDs.
 
 ## Objective
 
@@ -58,7 +58,7 @@ The page type comes from the URL: the path, plus `quickList=true` for the quickl
 
 1. The pages are server-rendered. A `MutationObserver` also re-runs injection if the page adds items in place, and injection is idempotent, so this is cheap.
 2. Only MSIDs (and the screener's own token) are sent to Screening. Titles, author names and other page data never leave the page.
-3. The API is Curvenote's *Screening API*, draft 0.4 (8 December 2026). Its paths and fields may still change. The `ScreeningClient` interface in `lib/screening-api.ts` takes a list of MSIDs, so a future batch status read changes only that file.
+3. The API is Curvenote's *Screening API*, draft 0.4 (re-dated 9 December 2026, adding batch status). Its paths and fields may still change. The `ScreeningClient` interface in `lib/screening-api.ts` takes a list of MSIDs, so the rest of the extension doesn't depend on how statuses are read.
 4. The background service worker makes every API call and holds every token, so the host page's CORS/CSP doesn't apply and the page never sees a credential.
 5. Each widget is a `<screenext-widget>` host element with a native `attachShadow({ mode: 'open' })` shadow root, so page CSS and widget CSS can't affect each other. Every widget uses the same small stylesheet. WXT's `createShadowRootUi` was rejected because it re-fetches the CSS and builds an isolated document for each widget, which is too costly with hundreds of widgets, and it needs a content-script context to unit test. (Decided 2026-12-02.)
 6. The MSID goes into the click-through URL as-is, with its slashes kept. It is safe to do this because it is validated against the MSID regex first, instead of being URL-encoded.
@@ -118,7 +118,7 @@ lib/
   widget.ts                  → Widget host + shadow root, shared styles, renders every state and its buttons
   auth.ts                    → OAuth 2.1 + PKCE sign-in, token storage and renewal; mock auth
   screening-config.ts        → API base URL and client ID from the env
-  screening-api.ts           → ScreeningClient: check/status and check/new, state mapping, shared 6-call limit; mock client
+  screening-api.ts           → ScreeningClient: check/status/batch, check/status (View report) and check/new, state mapping, shared 2-call limit; mock client
   stats-loader.ts            → Content side: visibility-driven batching, page-level de-dup, polling, Run clicks
   stats-cache.ts             → Background side: storage.local get/set, per-state staleness, 30-day pruning
   stats-service.ts           → Background side: handles every message type (testable without the entrypoint)
@@ -195,13 +195,13 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
   1. **Insert every widget at once** as a fixed-height placeholder. This is cheap and involves no network, and it means the page never shifts while scrolling.
   2. **One cache lookup for every MSID on the page:** the content script sends all MSIDs to the background in a single `getCached` message, which does one `storage.local.get` with all the keys. Every hit renders straight away. On a revisited queue that is usually every widget, before the user starts scrolling.
   3. **Misses and stale entries are loaded by visibility.** An `IntersectionObserver` with a generous `rootMargin` of **2 viewport heights** marks widgets as wanted well before they scroll into view. Widgets in or near the first screen are requested right away, with no debounce.
-  4. **Batching:** after the first request, wanted MSIDs are collected for 100 ms and sent to the background as one message of at most 50 MSIDs, with at most 2 messages in flight. The API reads one MSID per call, so the client fans each batch out to `GET /api/v1/check/status`, with at most **6 calls in flight across all tabs** (one limiter in the background worker). Successful results are written to the persistent cache as well as rendered.
+  4. **Batching:** after the first request, wanted MSIDs are collected for 100 ms and sent to the background as one message of at most **100** MSIDs, with at most 2 messages in flight per page. Each message becomes one `POST /api/v1/check/status/batch` (1–100 MSIDs, answered by position), with at most **2 calls in flight across all tabs** (one limiter in the background worker). Each entry is used only if it echoes the MSID sent at its position; `not_started` maps to Not checked, `invalid` and malformed entries are left out, and a malformed answer leaves out the whole call. Poll ticks use the same path. Successful results are written to the persistent cache as well as rendered.
   5. **Page-level de-duplication:** within a page, an MSID that is already loaded or in flight is never requested again.
   6. **View page:** a single MSID. A cache hit renders immediately, and a miss is fetched immediately.
 
 - **No flash of loading UI:** the placeholder and loading states look the same, showing the metric labels with a muted "—". A subtle loading indicator appears only if a request takes longer than **300 ms**. A widget that fills from the cache or a fast response never shows a spinner.
 
-  Rejected alternatives: fetching everything in chunks right after load spends API calls on rows nobody looks at. Inserting widgets lazily makes the page jump as rows grow. The page's `localStorage` belongs to the bioRxiv origin and its scripts can read it. IndexedDB is more machinery than a key-value cache needs. All the numbers (`PENDING_STALE_AFTER`, `EXPIRE_AFTER`, lookahead, batch size, debounce, concurrency, spinner delay, poll interval and give-up time) are constants in `lib/tuning.ts`.
+  Rejected alternatives: fetching everything right after load. Batch reads make each call cheap, but queues can hold thousands of manuscripts, so loading stays visibility-driven. Inserting widgets lazily makes the page jump as rows grow. The page's `localStorage` belongs to the bioRxiv origin and its scripts can read it. IndexedDB is more machinery than a key-value cache needs. All the numbers (`PENDING_STALE_AFTER`, `EXPIRE_AFTER`, lookahead, batch size, debounce, concurrency, spinner delay, poll interval and give-up time) are constants in `lib/tuning.ts`.
 - **Widget states:** widget errors never throw into the host page, and every state keeps the same one-line layout.
   - Every state starts with the bold label "AI Check:". There is no "Screening" brand.
   - **Placeholder / loading:** "AI Check: —".
@@ -229,7 +229,7 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 - **Fixtures:** built from `samples/` by trimming and then scrubbing. Every person name, email address, ORCID iD and institution (for example "Berkeley") is replaced with an obvious placeholder (`Author One`, `author1@example.org`, `0000-0000-0000-0001`, `Example University`). Before any fixture is committed, a test fails if a fixture contains an email pattern or an ORCID pattern other than the placeholder ones. The fixtures include medRxiv variants, made by switching the host and the MSID prefix.
 - **Unit tests:** `isMsid` (both prefixes), the host list and match patterns, `buildClickThroughUrl` (keeps slashes, rejects non-MSIDs), `detectPageType` (queue / quicklist / view / none, on all four hosts), verdict formatting, the settings default `false`, and the background message handler (with `fakeBrowser`), including signed-out answers never being cached.
 - **Auth (injected `fetch`, identity and storage):** PKCE round trip; tokens stored in the right areas; one shared renewal; refresh before silent sign-in; a silent renewal never opens a window; `invalid_grant` and `401 invalid_token` drop the refresh token; transient failures keep it; after sign-out no silent sign-in or in-flight refresh signs the person back in.
-- **Screening client (fake API):** every state mapping, every start answer, `report_url` dropped from results and returned only by `reportUrl()` (https, Screening origin), and the 6-call limit shared across calls.
+- **Screening client (fake API):** every state mapping, every start answer, `report_url` dropped from results and returned only by `reportUrl()` (https, Screening origin), batch reads (chunks of 100, entries matched by position), and the 2-call limit shared across calls.
 - **DOM tests against fixtures from `samples/`:**
   - queue: 18 widgets, each placed after its item's link list and before its first Status `<dd>`;
   - quicklist: 143 widgets, each in the MSID cell after the link;
@@ -256,7 +256,7 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 5. On a fresh install there are no links. Turning the option on adds a link on every widget to `https://openrxiv-screening.curvenote.com/screen/<MSID>`. Turning it off removes them from open tabs without a reload.
 6. The extension has no toolbar popup, and clicking its icon does nothing. The setting can only be reached from the options page. The icon is green on the 8 tracking pages and light grey elsewhere. The only permissions are `storage`, `declarativeContent` and `identity`, and `host_permissions` is the Screening origin only.
 7. If the API fails, the affected widgets show the error state and the host page keeps working.
-8. On a first visit to a queue or quicklist page, stats are requested only for widgets within the lookahead of the first viewport. Scrolling to the bottom eventually requests each MSID exactly once, in batches of at most 50.
+8. On a first visit to a queue or quicklist page, stats are requested only for widgets within the lookahead of the first viewport. Scrolling to the bottom eventually requests each MSID exactly once, in batches of at most 100, each one `check/status/batch` call. Loading and polling never call `GET check/status`; only View report does, once per click.
 9. On a reload or revisit, every widget renders from the cache immediately. `done` manuscripts make **zero** calls at any age under 30 days; `not_started` and `failed` are re-read quietly after 5 minutes; `in_progress` is re-read and polled.
 10. Committed fixtures contain no real names, emails, ORCID iDs or institutions, and git tracks nothing under `samples/` except `.gitkeep`.
 11. `pnpm compile` and `pnpm test` pass.
@@ -276,6 +276,5 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 
 ## Open Questions
 
-1. **Loading constants.** Still to revisit against the real API's rate limits and latency: batch size 50, debounce 100 ms, 2 messages and 6 status calls in flight, a 2-viewport lookahead and a 300 ms spinner delay.
-2. **Batch status read.** Asked of Curvenote (see SPEC-screening-api.md → Feedback). A 143-row quicklist means up to 143 status calls on a first visit until it exists.
-3. **New manuscript versions.** A `done` verdict is cached for 30 days. If Screening ever re-checks a manuscript after a new version, the cache rule for `done` needs revisiting.
+1. **Loading constants.** Still to revisit against the real API's latency: batch size 100, debounce 100 ms, 2 messages per page and 2 calls in flight, a 2-viewport lookahead and a 300 ms spinner delay.
+2. **New manuscript versions.** A `done` verdict is cached for 30 days. If Screening ever re-checks a manuscript after a new version, the cache rule for `done` needs revisiting.
