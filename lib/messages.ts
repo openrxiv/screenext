@@ -14,7 +14,11 @@ export type ScreenextRequest =
   /** Only ever sent from a click on a Sign in button. */
   | { type: 'screenext:signIn' }
   | { type: 'screenext:signOut' }
-  | { type: 'screenext:authStatus' };
+  | { type: 'screenext:authStatus' }
+  /** Sent on each tracking page load; the background asks GitHub only if its last check is over 24 h old. */
+  | { type: 'screenext:checkForUpdate' }
+  /** Only ever sent from a click on the update notice's Open extensions page button. */
+  | { type: 'screenext:openExtensionsPage' };
 
 export interface GetCachedResponse {
   entries: Record<string, CacheEntry>;
@@ -36,6 +40,10 @@ export interface AuthStatusResponse {
   signedIn: boolean;
 }
 
+export interface CheckForUpdateResponse {
+  ok: true;
+}
+
 export type ResponseFor<R extends ScreenextRequest> = R extends { type: 'screenext:getCached' }
   ? GetCachedResponse
   : R extends { type: 'screenext:fetchStats' }
@@ -46,7 +54,9 @@ export type ResponseFor<R extends ScreenextRequest> = R extends { type: 'screene
         ? OpenReportResponse
         : R extends { type: 'screenext:signIn' | 'screenext:signOut' }
           ? SignInResponse
-          : AuthStatusResponse;
+          : R extends { type: 'screenext:checkForUpdate' | 'screenext:openExtensionsPage' }
+            ? CheckForUpdateResponse
+            : AuthStatusResponse;
 
 export function isScreenextRequest(message: unknown): message is ScreenextRequest {
   const m = message as Record<string, unknown> | null;
@@ -61,6 +71,8 @@ export function isScreenextRequest(message: unknown): message is ScreenextReques
     case 'screenext:signIn':
     case 'screenext:signOut':
     case 'screenext:authStatus':
+    case 'screenext:checkForUpdate':
+    case 'screenext:openExtensionsPage':
       return true;
     default:
       return false;

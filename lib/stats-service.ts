@@ -1,10 +1,12 @@
 // Background-side request handling, separated from the entrypoint so it can
 // be unit tested with a fake client, cache, auth and clock.
 import { SignedOutError, type Auth } from './auth';
+import { EXTENSION_ID } from './extension-id';
 import type { ResponseFor, ScreenextRequest } from './messages';
 import { isMsid } from './msid';
 import type { ScreeningClient } from './screening-api';
 import type { StatsCache } from './stats-cache';
+import type { UpdateChecker } from './update-check';
 
 export interface StatsServiceDeps {
   client: ScreeningClient;
@@ -13,6 +15,7 @@ export interface StatsServiceDeps {
   now: () => number;
   /** Open a report link in a new tab next to the tab that asked. */
   openTab: (url: string, opener?: Opener) => Promise<void>;
+  updates: Pick<UpdateChecker, 'checkIfStale'>;
 }
 
 /** The tab a request came from, so a report opens beside it. */
@@ -20,6 +23,9 @@ export interface Opener {
   tabId?: number;
   index?: number;
 }
+
+/** screenext's own entry on chrome://extensions (the ID is pinned by the manifest key). */
+export const EXTENSIONS_PAGE_URL = `chrome://extensions/?id=${EXTENSION_ID}`;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -31,7 +37,7 @@ export async function handleStatsRequest<R extends ScreenextRequest>(
   return (await handle(request, deps, opener)) as ResponseFor<R>;
 }
 
-async function handle(request: ScreenextRequest, { client, cache, auth, now, openTab }: StatsServiceDeps, opener?: Opener) {
+async function handle(request: ScreenextRequest, { client, cache, auth, now, openTab, updates }: StatsServiceDeps, opener?: Opener) {
   switch (request.type) {
     case 'screenext:getCached':
     case 'screenext:fetchStats': {
@@ -90,5 +96,14 @@ async function handle(request: ScreenextRequest, { client, cache, auth, now, ope
 
     case 'screenext:authStatus':
       return { signedIn: await auth.isSignedIn() };
+
+    case 'screenext:checkForUpdate':
+      await updates.checkIfStale(); // never throws
+      return { ok: true };
+
+    case 'screenext:openExtensionsPage':
+      // A page can't link to chrome:// URLs, but the worker can open one.
+      await openTab(EXTENSIONS_PAGE_URL, opener).catch((e) => console.warn('[screenext] could not open extensions page', e));
+      return { ok: true };
   }
 }

@@ -122,3 +122,27 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
   - Acceptance: on a dev host with a real client ID, a quicklist first visit shows `status/batch` requests in DevTools and no `check/status` requests. Polling a running check and View report still work. Fold the delta into SPEC.md (V1.4) as listed in the delta, and mark it implemented.
   - Verify: the manual check (spec criterion 4), plus `pnpm compile && pnpm test && pnpm build`.
   - Files: `SPEC.md`, `SPEC-batch-status.md`, `SPEC-screening-api.md`, `tasks/todo.md`
+
+---
+
+# Tasks: Tell screeners about new releases (SPEC-update-check.md, approved 2026-12-17)
+
+- [x] **Task 17: Release checker**: done 2026-12-17. 272 tests pass; permissions are unchanged in the built manifest.
+  - Acceptance: `lib/update-check.ts` parses `releases/latest` (tag, `-chrome.zip` asset, URL allow-list), compares semver, and writes the `update:*` keys. It sends `If-None-Match` and keeps state on `304` and on every failure. Concurrent triggers share one request. `UPDATE_REPO` and `UPDATE_CHECK_EVERY` (24 h) are constants. The background checks on `onStartup` and `onInstalled`, and on a new `screenext:checkForUpdate` message when the last check is stale.
+  - Verify: `pnpm compile && pnpm test`, for spec criteria 1, 2 and 5.
+  - Files: `lib/update-check.ts`, `lib/messages.ts`, `lib/tuning.ts`, `entrypoints/background.ts`, `tests/update-check.test.ts`
+
+- [x] **Task 18: Toolbar badge and click**: done 2026-12-17. 277 tests pass; permissions unchanged. The badge module now owns the action's global enable/disable, replacing the startup `disable()`.
+  - Acceptance: the background watches `update:latest`. While an update waits it sets the badge `↑`, sets the title, enables the action globally and opens `releaseUrl` on click. Otherwise it clears all of that and disables the action, keeping the page-icon rules working.
+  - Verify: `pnpm test`, for spec criterion 3.
+  - Files: `lib/update-badge.ts`, `entrypoints/background.ts`, `tests/update-badge.test.ts`
+
+- [x] **Task 19: In-page notice**: done 2026-12-17. 285 tests pass; permissions unchanged. The tests caught a race where the first storage read could hide a newer notice; the notice and badge now drop a read that a newer change overtook.
+  - Acceptance: `lib/update-notice.ts` renders one compact, fixed, shadow-DOM notice with Download and Open extensions page, and no way to dismiss it. It watches storage live and is removed on invalidation. `app.ts` sends `checkForUpdate` and mounts the notice on every tracking page. A new `screenext:openExtensionsPage` message opens `chrome://extensions/?id=<id>`.
+  - Verify: `pnpm test`, for spec criterion 4.
+  - Files: `lib/update-notice.ts`, `lib/app.ts`, `lib/messages.ts`, `entrypoints/background.ts`, `tests/update-notice.test.ts`
+
+- [ ] **Task 20: Live check and spec fold-in** ⏸ (needs the repo public and at least one release)
+  - Acceptance: spec criterion 6 passes by hand. Fold the delta into SPEC.md (V1.5) and the README as listed, note the click change in SPEC-page-icon.md, and mark the delta implemented.
+  - Verify: the manual check, plus `pnpm compile && pnpm test && pnpm build`.
+  - Files: `SPEC.md`, `SPEC-update-check.md`, `SPEC-page-icon.md`, `README.md`, `tasks/todo.md`

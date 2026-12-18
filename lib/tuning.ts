@@ -26,3 +26,7 @@ export const SPINNER_DELAY_MS = 300;
 export const POLL_INTERVAL_MS = 5 * SECOND;
 /** Polling stops after this, showing "Taking longer than expected". */
 export const POLL_GIVE_UP_MS = 10 * MINUTE;
+/** Page loads ask GitHub for a newer release at most this often (SPEC-update-check.md). */
+export const UPDATE_CHECK_EVERY_MS = DAY;
+/** An update check that takes longer than this is abandoned until the next trigger. */
+export const UPDATE_CHECK_TIMEOUT_MS = 10 * SECOND;

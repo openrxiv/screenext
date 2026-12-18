@@ -10,6 +10,8 @@ import { createMockScreeningClient, mockInitialState } from '../lib/screening-ap
 import { createStatsCache } from '../lib/stats-cache';
 import { handleStatsRequest } from '../lib/stats-service';
 import { clickThroughEnabled } from '../lib/settings';
+import { latestRelease } from '../lib/update-check';
+import { NOTICE_TAG } from '../lib/update-notice';
 import { WIDGET_TAG } from '../lib/widget';
 import { EXPECTED_COUNTS, fixtureUrl, loadFixture, type FixturePage } from './helpers';
 
@@ -30,7 +32,7 @@ async function backend({ signedIn = true } = {}) {
   const client = createMockScreeningClient({ auth });
   const getResults = vi.spyOn(client, 'getResults');
   const startCheck = vi.spyOn(client, 'startCheck');
-  const deps = { client, auth, cache: createStatsCache(), now: Date.now, openTab: async () => {} };
+  const deps = { client, auth, cache: createStatsCache(), now: Date.now, openTab: async () => {}, updates: { checkIfStale: async () => {} } };
   const send = ((request) => handleStatsRequest(request, deps)) as Send;
   return { send, getResults, startCheck, auth, deps };
 }
@@ -43,7 +45,11 @@ const settle = () => new Promise((r) => setTimeout(r, 50));
 
 describe('startScreenext', () => {
   let stops: Array<() => void> = [];
-  beforeEach(() => fakeBrowser.reset());
+  beforeEach(() => {
+    fakeBrowser.reset();
+    // fakeBrowser has no getManifest; the update notice reads the running version from it.
+    vi.spyOn(browser.runtime, 'getManifest').mockReturnValue({ version: '0.0.3' } as ReturnType<typeof browser.runtime.getManifest>);
+  });
   afterEach(() => {
     stops.forEach((stop) => stop());
     stops = [];
@@ -148,8 +154,30 @@ describe('startScreenext', () => {
   it('does nothing on other pages', async () => {
     const doc = loadFixture('queue', 'biorxiv');
     const { send, getResults } = await backend();
-    stops.push(await startScreenext({ doc, url: new URL('https://submit.biorxiv.org/tracking/notes'), send }));
+    const spy = vi.fn(send);
+    stops.push(await startScreenext({ doc, url: new URL('https://submit.biorxiv.org/tracking/notes'), send: spy as Send }));
     expect(widgetsIn(doc)).toHaveLength(0);
     expect(getResults).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+    expect(doc.querySelector(NOTICE_TAG)).toBeNull();
+  });
+
+  it('asks for an update check on a tracking page and shows the notice when a newer release is stored', async () => {
+    await latestRelease.setValue({
+      version: '9.9.9',
+      releaseUrl: 'https://github.com/openrxiv/screenext/releases/tag/v9.9.9',
+      downloadUrl: 'https://github.com/openrxiv/screenext/releases/download/v9.9.9/screenext-9.9.9-chrome.zip',
+    });
+    const { send } = await backend();
+    const spy = vi.fn(send);
+    const doc = loadFixture('queue', 'biorxiv');
+    stops.push(await startScreenext({ doc, url: fixtureUrl('queue', 'biorxiv'), send: spy as Send, createObserver: allVisible, currentVersion: '0.0.3' }));
+    await settle();
+    expect(spy).toHaveBeenCalledWith({ type: 'screenext:checkForUpdate' });
+    expect(doc.querySelectorAll(NOTICE_TAG)).toHaveLength(1);
+    // The notice doesn't change widget placement.
+    expect(widgetsIn(doc)).toHaveLength(EXPECTED_COUNTS.queue);
+    stops.pop()!();
+    expect(doc.querySelector(NOTICE_TAG)).toBeNull();
   });
 });

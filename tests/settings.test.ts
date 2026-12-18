@@ -74,7 +74,7 @@ describe('options page account section', () => {
 
   function setup() {
     const auth = createMockAuth(browser.storage.local);
-    const deps = { auth, client: createMockScreeningClient({ auth }), cache: createStatsCache(), now: Date.now, openTab: async () => {} };
+    const deps = { auth, client: createMockScreeningClient({ auth }), cache: createStatsCache(), now: Date.now, openTab: async () => {}, updates: { checkIfStale: async () => {} } };
     const send = vi.fn(((request) => handleStatsRequest(request, deps)) as Send);
     const el = {
       status: document.createElement('span'),

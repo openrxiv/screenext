@@ -18,8 +18,9 @@ function setup({
   const client = { getResults: vi.fn(getResults), startCheck: vi.fn(startCheck), reportUrl: vi.fn(reportUrl) };
   const auth = { signIn: vi.fn(async () => 'token'), signOut: vi.fn(async () => {}), isSignedIn: vi.fn(async () => true) };
   const openTab = vi.fn(async () => {});
-  const deps: StatsServiceDeps = { client, cache: createStatsCache(), auth, now: () => 5000, openTab };
-  return { deps, client, auth, openTab };
+  const updates = { checkIfStale: vi.fn(async () => {}) };
+  const deps: StatsServiceDeps = { client, cache: createStatsCache(), auth, now: () => 5000, openTab, updates };
+  return { deps, client, auth, openTab, updates };
 }
 
 const REPORT = 'https://openrxiv-screening.curvenote.com/report?t=SECRET_REPORT_TOKEN';
@@ -127,6 +128,23 @@ describe('handleStatsRequest', () => {
   });
 });
 
+describe('checkForUpdate', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('asks the update checker only if stale, and answers ok', async () => {
+    const { deps, updates } = setup();
+    expect(await handleStatsRequest({ type: 'screenext:checkForUpdate' }, deps)).toEqual({ ok: true });
+    expect(updates.checkIfStale).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens screenext\'s entry on chrome://extensions beside the asking tab', async () => {
+    const { deps, openTab } = setup();
+    const res = await handleStatsRequest({ type: 'screenext:openExtensionsPage' }, deps, { tabId: 3, index: 1 });
+    expect(res).toEqual({ ok: true });
+    expect(openTab).toHaveBeenCalledWith('chrome://extensions/?id=fhcdhfcefdhfehmfgechbbnbhiechnio', { tabId: 3, index: 1 });
+  });
+});
+
 describe('isScreenextRequest', () => {
   it('accepts only well-formed messages', () => {
     expect(isScreenextRequest({ type: 'screenext:getCached', msids: [] })).toBe(true);
@@ -134,6 +152,8 @@ describe('isScreenextRequest', () => {
     expect(isScreenextRequest({ type: 'screenext:startCheck', msid: A })).toBe(true);
     expect(isScreenextRequest({ type: 'screenext:signIn' })).toBe(true);
     expect(isScreenextRequest({ type: 'screenext:authStatus' })).toBe(true);
+    expect(isScreenextRequest({ type: 'screenext:checkForUpdate' })).toBe(true);
+    expect(isScreenextRequest({ type: 'screenext:openExtensionsPage' })).toBe(true);
     expect(isScreenextRequest({ type: 'screenext:fetchStats' })).toBe(false);
     expect(isScreenextRequest({ type: 'screenext:startCheck', msids: [A] })).toBe(false);
     expect(isScreenextRequest({ type: 'screenext:openReport', msid: A })).toBe(true);

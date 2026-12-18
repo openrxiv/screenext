@@ -1,20 +1,27 @@
 // Wires placement, stats loading and the click-through setting together for
 // one tracking page. The content script entrypoint is a thin shell around this.
+import { browser } from 'wxt/browser';
 import { sendToBackground } from './messages';
 import { detectPageType } from './pages';
 import { placeWidgets } from './placement';
 import { clickThroughEnabled, signedInAt } from './settings';
 import { createStatsLoader, type StatsLoaderDeps } from './stats-loader';
+import { startUpdateNotice, NOTICE_TAG } from './update-notice';
 import { renderWidget, WIDGET_TAG, type WidgetActions } from './widget';
 
 /** Coalesce bursts of page mutations into one placement pass. */
 export const REPLACE_DEBOUNCE_MS = 100;
+
+/** Elements we insert ourselves; adding them never re-runs placement. */
+const OWN_TAGS: ReadonlySet<string> = new Set([WIDGET_TAG, NOTICE_TAG]);
 
 export interface AppDeps {
   doc: Document;
   url: URL;
   send?: StatsLoaderDeps['send'];
   createObserver?: StatsLoaderDeps['createObserver'];
+  /** The running version, for the update notice. Defaults to the manifest's. */
+  currentVersion?: string;
 }
 
 /** Start the extension on a page. Returns a cleanup function. */
@@ -23,9 +30,19 @@ export async function startScreenext({
   url,
   send = sendToBackground,
   createObserver,
+  currentVersion,
 }: AppDeps): Promise<() => void> {
   const pageType = detectPageType(url);
   if (!pageType) return () => {};
+
+  // A newer release? The background asks GitHub at most once a day; the
+  // notice shows whatever it last found, live (SPEC-update-check.md).
+  void send({ type: 'screenext:checkForUpdate' }).catch(() => {});
+  const stopNotice = startUpdateNotice({
+    doc,
+    currentVersion: currentVersion ?? browser.runtime.getManifest().version,
+    openExtensionsPage: () => void send({ type: 'screenext:openExtensionsPage' }).catch(() => {}),
+  });
 
   let linkEnabled = await clickThroughEnabled.getValue();
   // Buttons inside widgets. Each only ever runs from a click.
@@ -77,7 +94,7 @@ export async function startScreenext({
   let timer: ReturnType<typeof setTimeout> | undefined;
   const mutations = new MutationObserver((records) => {
     const external = records.some((r) =>
-      [...r.addedNodes].some((n) => !(n.nodeType === 1 && (n as Element).tagName.toLowerCase() === WIDGET_TAG)),
+      [...r.addedNodes].some((n) => !(n.nodeType === 1 && OWN_TAGS.has((n as Element).tagName.toLowerCase()))),
     );
     if (!external) return;
     clearTimeout(timer);
@@ -91,5 +108,6 @@ export async function startScreenext({
     mutations.disconnect();
     clearTimeout(timer);
     loader.dispose();
+    stopNotice();
   };
 }
