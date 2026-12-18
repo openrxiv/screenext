@@ -37,3 +37,7 @@ Make it clear when screenext is working. The toolbar icon should be in full colo
 
 - Adds the `declarativeContent` permission, approved 2026-12-03. Every other boundary is inherited from SPEC.md.
 - Clicking the icon must not open the options page or anything else, unless this is decided later.
+
+## Later change
+
+[SPEC-update-check.md](SPEC-update-check.md) (2026-12-17): while a newer release is waiting, the icon is enabled on every page, shows a ↑ badge, and a click opens that release's page. With no update waiting, everything above still holds.

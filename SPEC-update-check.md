@@ -1,6 +1,6 @@
 # Spec Delta: Tell screeners about new releases
 
-Status: approved 2026-12-17; implemented 2026-12-17 (Tasks 17–19). Badge, click, notice and Open extensions page checked by hand with a stored release on 2026-12-18. The live check against GitHub (success criterion 6) waits for the repo to be public.
+Status: approved 2026-12-17; implemented 2026-12-17 (Tasks 17–19). Folded into [SPEC.md](SPEC.md) as V1.5 on 2026-12-18. Badge, click, notice and Open extensions page checked by hand with a stored release on 2026-12-18. The live check against GitHub (success criterion 6) passed on 2026-12-18 with v0.0.4.
 
 ## Objective
 

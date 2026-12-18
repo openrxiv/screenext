@@ -142,7 +142,7 @@ Every task ends with `pnpm compile && pnpm test` passing. ⏸ marks a checkpoint
   - Verify: `pnpm test`, for spec criterion 4.
   - Files: `lib/update-notice.ts`, `lib/app.ts`, `lib/messages.ts`, `entrypoints/background.ts`, `tests/update-notice.test.ts`
 
-- [ ] **Task 20: Live check and spec fold-in** ⏸ (needs the repo public and at least one release)
+- [x] **Task 20: Live check and spec fold-in** ⏸: done 2026-12-18. spec folded in 2026-12-18 (SPEC.md V1.5, README, SPEC-page-icon.md). Repo public and v0.0.4 released (it includes the checker). GitHub's live answer parses, and a request with the ETag gets 304. In Chrome, a local 0.0.3 build that has the checker showed the badge and notice for v0.0.4, and Download fetched the zip.
   - Acceptance: spec criterion 6 passes by hand. Fold the delta into SPEC.md (V1.5) and the README as listed, note the click change in SPEC-page-icon.md, and mark the delta implemented.
   - Verify: the manual check, plus `pnpm compile && pnpm test && pnpm build`.
   - Files: `SPEC.md`, `SPEC-update-check.md`, `SPEC-page-icon.md`, `README.md`, `tasks/todo.md`

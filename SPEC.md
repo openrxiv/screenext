@@ -1,6 +1,6 @@
-# Spec: screenext — V1.4
+# Spec: screenext — V1.5
 
-Status: approved. V1.2 folded in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08. V1.3 (2026-12-09) is a design pass: the AI Check row sits at the end of each manuscript's status list, Open in Curvenote is a button, and finished checks get a View report link. V1.4 (2026-12-16) folds in [SPEC-batch-status.md](SPEC-batch-status.md): page loads and polls read status with batch calls of up to 100 MSIDs.
+Status: approved. V1.2 folded in [SPEC-screening-api.md](SPEC-screening-api.md) (the real Screening API), implemented 2026-12-08. V1.3 (2026-12-09) is a design pass: the AI Check row sits at the end of each manuscript's status list, Open in Curvenote is a button, and finished checks get a View report link. V1.4 (2026-12-16) folds in [SPEC-batch-status.md](SPEC-batch-status.md): page loads and polls read status with batch calls of up to 100 MSIDs. V1.5 (2026-12-18) folds in [SPEC-update-check.md](SPEC-update-check.md): the extension tells screeners when a newer GitHub release is out.
 
 ## Objective
 
@@ -11,7 +11,7 @@ screenext is a Chrome extension for openRxiv screeners who work in the bioRxiv a
    `https://openrxiv-screening.curvenote.com/screen/{MSID}`
    (for example, `https://openrxiv-screening.curvenote.com/screen/BIORXIV/2026/111111`).
 
-The extension does nothing on any other page. It has one user setting, **"Enable click-through to screening service"**. The setting is **off by default**, and no link is rendered while it is off. The setting is only on the extension's **options page**, which also has the **Screening account** section (signed in or not, with Sign in and Sign out). There is no toolbar popup, so you reach it through `chrome://extensions` → screenext → Details → Extension options. The toolbar icon does nothing when clicked. It is green on the tracking pages and light grey everywhere else, so you can see where the extension is working ([SPEC-page-icon.md](SPEC-page-icon.md), V1.1). This is deliberate, so the setting isn't easy to stumble on while the UX for the Curvenote screening experience is being developed with a few initial openRxiv testers.
+The extension does nothing on any other page. It has one user setting, **"Enable click-through to screening service"**. The setting is **off by default**, and no link is rendered while it is off. The setting is only on the extension's **options page**, which also has the **Screening account** section (signed in or not, with Sign in and Sign out). There is no toolbar popup, so you reach it through `chrome://extensions` → screenext → Details → Extension options. The toolbar icon does nothing when clicked, unless a newer release is waiting (see Behavior Details → Updates). It is green on the tracking pages and light grey everywhere else, so you can see where the extension is working ([SPEC-page-icon.md](SPEC-page-icon.md), V1.1). This is deliberate, so the setting isn't easy to stumble on while the UX for the Curvenote screening experience is being developed with a few initial openRxiv testers.
 
 ### User stories
 
@@ -21,6 +21,7 @@ The extension does nothing on any other page. It has one user setting, **"Enable
 - A screener who isn't signed in sees **"Sign in to Screening"** on each widget. One click opens Screening's sign-in window, and afterwards every widget in every open tab fills in without a reload. They need a Screening account with the **API Screener** role.
 - A screener who sees **"Not checked"** can click **Run AI check** on that manuscript. The widget shows the check in progress and then the verdict, without a reload. A check is only ever started by that click, because each one costs a scan and counts against a daily limit.
 - A screener who has turned on click-through can follow any widget's link to that manuscript in the screening service, to see a more comprehensive view. A screener who hasn't turned it on never sees the link.
+- A screener running an older build sees a **↑** badge on the toolbar icon and a small notice in the corner of the tracking pages, with a link to download the new release and a button that opens the extensions page. The notice stays until they install it.
 - *Future (not V1):* once the UX has been worked out, click-through will be on by default for every screener, and most screening will happen in the Curvenote system.
 
 ### Hosts
@@ -128,6 +129,9 @@ lib/
   messages.ts                → Typed content-script ↔ background messages
   extension-id.ts            → Manifest public key + the extension ID it pins
   page-icon.ts               → Toolbar-icon URL filters (from hosts.ts) + green icon ImageData
+  update-check.ts            → Background: asks GitHub for the latest release, stores it; version compare
+  update-badge.ts            → Background: the ↑ badge, title, global enable/disable and click while an update waits
+  update-notice.ts           → Content side: the fixed corner notice while an update waits
 public/
   icon/                      → Extension icons (green "S"), 16–128 px
   action/                    → Toolbar icons: grey (default) and green (tracking pages), 16 + 32 px
@@ -222,7 +226,13 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 - **Live setting:** `storage.watch` adds or removes links in open tabs without a reload.
 - **Idempotent:** running injection again never duplicates a widget for the same MSID in the same place.
 - **Link:** opens in a new tab, with `rel="noopener noreferrer"`.
-- **No interference:** existing bioRxiv elements, forms and handlers are never modified. The extension only inserts its own widget hosts.
+- **No interference:** existing bioRxiv elements, forms and handlers are never modified. The extension only inserts its own widget hosts and, while an update waits, one notice host.
+- **Updates** ([SPEC-update-check.md](SPEC-update-check.md)): the extension is installed unpacked from GitHub Release zips and never updates itself, so it tells screeners when a newer release is out.
+  - **Check:** the background asks `GET https://api.github.com/repos/openrxiv/screenext/releases/latest` (no credentials, no host permission: GitHub allows CORS) on browser startup, on install or reload, and from tracking page loads when the last attempt is over **24 h** old. It sends the saved ETag, so a `304` costs nothing against GitHub's rate limit. Concurrent triggers share one request. Every failure (including `404` while the repo is private) keeps what is saved, counts as the day's attempt and logs one warning.
+  - **Release:** the tag must be plain semver (a leading `v` is dropped). The download link is the `-chrome.zip` asset, falling back to the release page. Both links must start with `https://github.com/openrxiv/screenext/`. The result is stored as `update:latest` in `storage.local`; "an update is waiting" means its version is higher than the manifest's.
+  - **Badge:** while an update waits, the toolbar icon shows **↑**, its title names the version, it is enabled on every page, and a click opens that release's page beside the current tab. Otherwise the badge is cleared and the icon is disabled again (green on tracking pages only). The badge module owns the icon's global enable/disable.
+  - **Notice:** while an update waits, tracking pages show one fixed notice in the bottom-right corner (shadow DOM, at most 320 px wide): "screenext <version> is available. Unzip it over your screenext folder, then click Reload on the extensions page.", with **Download** (new tab, `rel="noopener noreferrer"`) and **Open extensions page** (the background opens `chrome://extensions/?id=<extension id>`). It can't be dismissed. It follows storage live and is removed when the content script is invalidated.
+  - A storage read that a newer change has overtaken is dropped, in both the badge and the notice.
 
 ## Testing Strategy
 
@@ -237,15 +247,16 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
   - running injection twice adds no widgets; the link is absent when the setting is off and present when it is on; placeholder, loading and error states render.
 - **Stats loader (unit tests, using fake timers and a fake IntersectionObserver):** cache hits render without a network request; only wanted misses or stale entries are requested; the first batch is sent without waiting; later batches respect the size cap and the debounce delay; concurrency never goes above the limit; an MSID is never requested twice on one page; a failed batch puts only its own widgets into the error state; no loading indicator appears for responses faster than 300 ms; in-progress checks are polled every 5 s and no faster, stop at done/failed, time out at 10 min, and stop on `dispose()`; loading, polling and revisits never start a check.
 - **Stats cache (unit tests with `fakeBrowser` storage):** an entry round-trips through set and get; one lookup returns hits for many keys; the fresh/stale rule for each state; pruning removes only entries older than `EXPIRE_AFTER`; errors are never written.
+- **Updates (injected `fetch`, `fakeBrowser`):** semver parsing and compare (`0.0.10 > 0.0.9`); the `-chrome.zip` asset and its fallback; links outside the repo rejected; ETag sent and `304` keeping the saved release; every failure keeping what is saved; one request for concurrent triggers; the 24 h page-load limit; the badge on and off and its click; the notice appearing once, following storage live, having no dismiss control and leaving the page untouched.
 - **Manual smoke test:** with the unpacked build loaded in Chrome and logged in to each dev host, visit all three page types, toggle the option, and confirm nothing appears on other pages of those hosts.
 - **Not covered:** automated E2E against the live site, because it needs an authenticated session.
 - Every module in `lib/` has tests. No numeric coverage threshold.
 
 ## Boundaries
 
-- **Always:** run `pnpm compile && pnpm test` before committing; keep selectors in `lib/pages.ts`; send only MSIDs (and the screener's token) to external services; keep the click-through default `false`; keep tokens in the background worker; renew tokens from one place.
+- **Always:** run `pnpm compile && pnpm test` before committing; keep selectors in `lib/pages.ts`; send only MSIDs (and the screener's token) to external services, and nothing but the request itself to GitHub; keep the click-through default `false`; keep tokens in the background worker; renew tokens from one place.
 - **Ask first:** new runtime dependencies; extra permissions or match patterns; changing the storage key or area; adding a toolbar popup or any other way to reach the setting; publishing to the Chrome Web Store.
-- **Never:** run on other URLs; read or send manuscript content, author data or credentials; modify or submit bioRxiv/medRxiv forms in V1; commit real API keys, unscrubbed page captures, or anything under `samples/` except `.gitkeep`; commit `keys/` or `*.pem`; ship a client secret or use `POST /api/v1/auth`; call `check/new` except from a click on that manuscript's button; poll faster than every 5 s; store, log or forward `report_url`; open the sign-in window except from a click.
+- **Never:** run on other URLs; read or send manuscript content, author data or credentials; modify or submit bioRxiv/medRxiv forms in V1; commit real API keys, unscrubbed page captures, or anything under `samples/` except `.gitkeep`; commit `keys/` or `*.pem`; ship a client secret or use `POST /api/v1/auth`; call `check/new` except from a click on that manuscript's button; poll faster than every 5 s; store, log or forward `report_url`; open the sign-in window except from a click; download or install updates automatically; ask GitHub more than once a day from page loads; let the update notice be dismissed while an update waits; use `chrome.notifications`.
 
 ## Success Criteria
 
@@ -254,7 +265,7 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 3. Widget counts and positions match the placement table on every fixture (queue 18, quicklist 143, `ae` quicklist 17, view 1), and on their medRxiv variants.
 4. Each widget shows its manuscript's AI writing check in the formats under Behavior Details → Widget states: from the real API when `WXT_SCREENING_CLIENT_ID` is set, otherwise from the mock.
 5. On a fresh install there are no links. Turning the option on adds a link on every widget to `https://openrxiv-screening.curvenote.com/screen/<MSID>`. Turning it off removes them from open tabs without a reload.
-6. The extension has no toolbar popup, and clicking its icon does nothing. The setting can only be reached from the options page. The icon is green on the 8 tracking pages and light grey elsewhere. The only permissions are `storage`, `declarativeContent` and `identity`, and `host_permissions` is the Screening origin only.
+6. The extension has no toolbar popup, and clicking its icon does nothing unless an update is waiting, when it opens that release's page. The setting can only be reached from the options page. The icon is green on the 8 tracking pages and light grey elsewhere. The only permissions are `storage`, `declarativeContent` and `identity`, and `host_permissions` is the Screening origin only.
 7. If the API fails, the affected widgets show the error state and the host page keeps working.
 8. On a first visit to a queue or quicklist page, stats are requested only for widgets within the lookahead of the first viewport. Scrolling to the bottom eventually requests each MSID exactly once, in batches of at most 100, each one `check/status/batch` call. Loading and polling never call `GET check/status`; only View report does, once per click.
 9. On a reload or revisit, every widget renders from the cache immediately. `done` manuscripts make **zero** calls at any age under 30 days; `not_started` and `failed` are re-read quietly after 5 minutes; `in_progress` is re-read and polled.
@@ -263,13 +274,14 @@ Naming: functions and variables in `camelCase`, types in `PascalCase`, file name
 12. **Sign-in:** a signed-out widget shows "Sign in to Screening"; clicking it opens Screening's sign-in window, and afterwards widgets in every open tab fill in without a reload. Signing out on the options page stays signed out. Verified on a dev host with a real client ID on 2026-12-08.
 13. **Starting checks:** `check/new` is called only from a click on that manuscript's button. Run AI check goes through Check in progress to a verdict, polling every 5 s. Verified with a real scan on 2026-12-08.
 14. Tokens never reach content scripts or `stats:*` entries. `report_url` is never stored, logged or sent to a content script; View report opens a fresh one from the background.
+15. **Updates:** with a stored release newer than the running version, the toolbar icon shows ↑ and opens that release's page on click, and each tracking page shows one notice whose Download link fetches the release zip. Installing the release clears both. No permission is added for this. Checked by hand with a stored release on 2026-12-18. Against the public repo on 2026-12-18, the v0.0.4 release parses as newer than 0.0.3, its download link is the `-chrome.zip` asset, a repeat request with the ETag gets `304`, and GitHub answers with `Access-Control-Allow-Origin: *`. In Chrome on 2026-12-18, a 0.0.3 build that has the checker showed the badge and notice for v0.0.4, and Download fetched the zip.
 
 ## Out of Scope (Deferred)
 
 - **Prefilling bioRxiv fields from URL params:** likely V2. It writes to the host page, so it needs its own spec.
 - **Other Screening checks:** only the AI writing check (`pangram`) is shown. Others would need their own display.
 - **Firefox, Edge and Safari builds:** WXT makes these a config change later.
-- **Chrome Web Store publishing and auto-update.**
+- **Chrome Web Store publishing; automatic install of updates.** The extension only tells screeners about a new release (Behavior Details → Updates).
 - **Click-through on by default:** this will happen once the Curvenote screening UX is ready for all screeners. It's a change to the default value and needs its own small delta spec.
 - **Cache controls:** there's no "clear cache" button and no per-user TTL setting. Reinstalling the extension clears the cache.
 - **Automated E2E against the live site.**

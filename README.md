@@ -12,7 +12,7 @@ It runs only on the `/tracking/queue` and `/tracking/view` pages of `submit.bior
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the unzipped folder.
 3. Open a tracking page and click **Sign in to Screening** on any manuscript.
 
-To update, unzip the new release over the old folder, then click **Reload** on `chrome://extensions`.
+When a new release is out, the extension tells you: the toolbar icon shows **↑**, and the tracking pages show a small notice with a **Download** link. To update, unzip the new release over the old folder, then click **Reload** on `chrome://extensions`. Builds older than 0.0.4 don't check, so update those once by hand.
 
 ## Development
 
